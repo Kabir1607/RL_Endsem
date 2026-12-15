@@ -1,0 +1,43 @@
+Armarouge @ Life Orb
+Ability: Flash Fire
+Level: 50
+Tera Type: Fire
+EVs: 252 HP / 252 SpA / 4 SpD
+Quiet Nature
+- Armor Cannon
+- Expanding Force
+- Trick Room
+- Protect
+
+Espathra @ Leftovers
+Ability: Speed Boost
+Level: 50
+Tera Type: Psychic
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+- Lumina Crash
+- Dazzling Gleam
+- Calm Mind
+- Protect
+
+Gallade @ Clear Amulet
+Ability: Sharpness
+Level: 50
+Tera Type: Fighting
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Sacred Sword
+- Psycho Cut
+- Leaf Blade
+- Protect
+
+Gardevoir @ Pixie Plate
+Ability: Trace
+Level: 50
+Tera Type: Fairy
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+- Moonblast
+- Psyshock
+- Dazzling Gleam
+- Protect

@@ -1,0 +1,43 @@
+Dragonite @ Choice Band
+Ability: Inner Focus
+Level: 50
+Tera Type: Normal
+EVs: 4 HP / 252 Atk / 252 Spe
+Adamant Nature
+- Extreme Speed
+- Dragon Claw
+- Fire Punch
+- Iron Head
+
+Volcarona @ Leftovers
+Ability: Flame Body
+Level: 50
+Tera Type: Fire
+EVs: 252 HP / 4 SpA / 252 Spe
+Timid Nature
+- Quiver Dance
+- Fiery Dance
+- Bug Buzz
+- Protect
+
+Baxcalibur @ Loaded Dice
+Ability: Thermal Exchange
+Level: 50
+Tera Type: Dragon
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Icicle Spear
+- Glaive Rush
+- Ice Shard
+- Protect
+
+Maushold @ Rocky Helmet
+Ability: Friend Guard
+Level: 50
+Tera Type: Normal
+EVs: 252 HP / 4 Atk / 252 Spe
+Jolly Nature
+- Follow Me
+- Super Fang
+- Feint
+- Protect

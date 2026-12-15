@@ -1,0 +1,43 @@
+Tyranitar @ Assault Vest
+Ability: Sand Stream
+Level: 50
+Tera Type: Rock
+EVs: 252 HP / 252 Atk / 4 SpD
+Adamant Nature
+- Rock Slide
+- Knock Off
+- Low Kick
+- Ice Punch
+
+Excadrill @ Life Orb
+Ability: Sand Rush
+Level: 50
+Tera Type: Ground
+EVs: 4 HP / 252 Atk / 252 Spe
+Adamant Nature
+- High Horsepower
+- Iron Head
+- Rock Slide
+- Protect
+
+Glimmora @ Focus Sash
+Ability: Toxic Debris
+Level: 50
+Tera Type: Rock
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+- Power Gem
+- Sludge Bomb
+- Earth Power
+- Protect
+
+Clefable @ Sitrus Berry
+Ability: Magic Guard
+Level: 50
+Tera Type: Fairy
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+- Follow Me
+- Moonblast
+- Helping Hand
+- Protect

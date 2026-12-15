@@ -1,0 +1,43 @@
+Porygon2 @ Eviolite
+Ability: Download
+Level: 50
+Tera Type: Normal
+EVs: 252 HP / 4 Def / 252 SpD
+Calm Nature
+- Trick Room
+- Tri Attack
+- Recover
+- Ice Beam
+
+Farigiraf @ Safety Goggles
+Ability: Armor Tail
+Level: 50
+Tera Type: Normal
+EVs: 252 HP / 252 SpA / 4 SpD
+Quiet Nature
+- Trick Room
+- Psychic
+- Hyper Voice
+- Protect
+
+Crabominable @ Sitrus Berry
+Ability: Iron Fist
+Level: 50
+Tera Type: Fighting
+EVs: 252 HP / 252 Atk / 4 SpD
+Brave Nature
+- Drain Punch
+- Ice Hammer
+- Close Combat
+- Protect
+
+Gastrodon @ Leftovers
+Ability: Storm Drain
+Level: 50
+Tera Type: Water
+EVs: 252 HP / 4 Def / 252 SpD
+Calm Nature
+- Earth Power
+- Muddy Water
+- Recover
+- Protect
