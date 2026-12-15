@@ -154,4 +154,4 @@ checkpoint reload. Ten live tests skipped because no Showdown server was running
 checks covered the baseline smoke profiles and short timing path against `bc` alone. The
 perish-aware live smoke, full-pool benchmark, pilots, and main results are still pending.
 
-The PPO implementation remains local in `aarush_stuff/`, which is listed in `.git/info/exclude`.
+The PPO implementation lives in `aarush_stuff/`. Its `.gitignore` excludes generated runs and figures.

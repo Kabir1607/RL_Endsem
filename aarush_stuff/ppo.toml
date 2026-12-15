@@ -1,0 +1,64 @@
+[model]
+d_model = 256
+num_layers = 3
+num_heads = 4
+embed_len = 32
+
+[optimizer]
+learning_rate = 0.0003
+batch_size = 125
+n_epochs = 10
+gae_lambda = 0.95
+clip_range = 0.2
+ent_coef = 0.01
+vf_coef = 0.5
+max_grad_norm = 0.5
+normalize_advantage = true
+
+[rollout]
+steps_per_update = 2000
+workers = 1
+
+[runtime]
+device = "cpu"
+learner_threads = 1
+worker_threads = 1
+
+# Main budgets and discount come from the shared study configuration.
+[profiles.main]
+
+[profiles.smoke]
+total_steps = 64
+eval_freq = 32
+# Zero uses one battle per held-out team and opponent pair.
+n_eval = 0
+n_final = 0
+[profiles.smoke.rollout]
+steps_per_update = 32
+[profiles.smoke.optimizer]
+batch_size = 16
+n_epochs = 1
+
+[profiles.benchmark]
+total_steps = 10000
+warmup_rollouts = 1
+
+[profiles.pilot]
+total_steps = 20000
+eval_freq = 10000
+n_eval = 48
+n_final = 96
+
+# Variants compose. A later variant wins when two set the same key.
+[variants.workers2.rollout]
+workers = 2
+[variants.workers4.rollout]
+workers = 4
+
+[variants.narrow.model]
+d_model = 128
+[variants.shallow.model]
+num_layers = 2
+
+[variants.epochs5.optimizer]
+n_epochs = 5
