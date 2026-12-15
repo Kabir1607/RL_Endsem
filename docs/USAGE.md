@@ -7,7 +7,7 @@ Everything here is shared by all four arms; import it, never copy it (context.md
 Needs git, [uv](https://docs.astral.sh/uv/) and Node ≥ 22 with npm. From the repo root:
 
 ```bash
-git submodule update --init third_party/vgc-bench pokemon-showdown   # not --recursive
+git submodule update --init --depth 1 third_party/vgc-bench pokemon-showdown   # not --recursive
 bash scripts/setup.sh
 ```
 

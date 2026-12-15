@@ -1,7 +1,9 @@
 [submodule "third_party/vgc-bench"]
 	path = third_party/vgc-bench
 	url = https://github.com/cameronangliss/vgc-bench.git
+	shallow = true
 [submodule "pokemon-showdown"]
 	path = pokemon-showdown
 	url = https://github.com/cameronangliss/pokemon-showdown.git
 	branch = vgc-bench
+	shallow = true

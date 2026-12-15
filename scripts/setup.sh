@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== submodules (VGC-Bench pinned at bb493b6, Showdown fork at b6225a1; not recursive)"
-git submodule update --init third_party/vgc-bench pokemon-showdown
+git submodule update --init --depth 1 third_party/vgc-bench pokemon-showdown
 
 echo "== Python 3.13 venv + pinned requirements"
 uv python install 3.13
