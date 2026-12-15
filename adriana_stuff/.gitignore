@@ -1,4 +1,8 @@
+# Generated files: never committed (checkpoints and data are large; regenerate with adriana_run.md)
 /runs/
 /demos/
 /bc_models/
+ckpt/
+*.pt
+*.npz
 *.log
