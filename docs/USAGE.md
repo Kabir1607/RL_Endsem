@@ -80,7 +80,60 @@ Usernames are `<arm><env><seed>_<role>_<4 random hex>`: the hex part is new per 
 never share accounts. Run one env per process for training and parallelise with processes; a training
 env and an evaluation env (`role="eval"`) in the same process is fine.
 
-## 5. Not yet in this file
+## 5. The network (every arm, invariant 10)
 
-Evaluation (`evaluate(policy_fn, env_name, n)`), the run recorder and style metrics are still being
-written; this section will describe them.
+`vgc/net.py`: VGC-Bench's Transformer extractor (d_model 256, 3 layers, 4 heads), with its input
+projection sized for our 591-float chunks.
+
+* **PPO arms:** plain `stable_baselines3.PPO` with `net.PerishPolicy` (VGC-Bench's masked actor-critic:
+  masked logits, slot 2 masked given slot 1, separate actor/critic extractors). Not `MaskablePPO`: the
+  masking is inside the policy. Unlike VGC-Bench's original, `model.predict(...)` is masked too.
+* **DDQN:** `net.make_extractor()` is the torso (output `(batch, 256)`); put the heads on it.
+* **Greedy policy for evaluation:** `net.policy_fn(model)` → `policy_fn(obs, mask) -> int64 (2,)`.
+
+```python
+from stable_baselines3 import PPO
+from vgc import config, net
+model = PPO(net.PerishPolicy, env, gamma=config.GAMMA, policy_kwargs=net.ppo_policy_kwargs(), seed=seed)
+```
+
+Pass every other hyperparameter explicitly (SB3 defaults are not ours), and γ from `config.GAMMA`.
+
+## 6. Evaluation
+
+```python
+from vgc.evaluate import evaluate, make_eval_env
+eval_env = make_eval_env("A", seed=0, arm="ppo")       # held-out teams 08-10, own accounts; build once
+summary = evaluate(policy_fn, env=eval_env, n=90)      # 30 per team, fixed order, greedy policy
+```
+
+`summary` has: `eval_n, wins, losses, ties, win_rate, wilson_low, wilson_high, wr_08, wr_09, wr_10,
+perish_use_rate, perish_win_share, seq_completion_rate, mean_len_steps, mean_len_turns, fallback_rate,
+truncated`. A scripted pilot evaluates the same way: `evaluate(PerishPilot().as_policy(eval_env),
+env=eval_env, n=90)`. Style metrics are in `vgc/style_metrics.py` (spec definitions; Aarush's logger
+replaces them under the same names).
+
+## 7. Recording a run (common run format)
+
+```python
+from vgc.recorder import RunRecorder, seed_everything
+from vgc.callbacks import EvalCurveCallback, TrainEpisodeLogger
+
+seed_everything(seed)
+env = make_env("A", "train", seed, reward="baseline", arm="ppo")
+rec = RunRecorder("ppo", "A", "baseline", seed)        # runs/ppo_A_baseline_s0/, builds its eval env
+model = PPO(net.PerishPolicy, env, ...)
+rec.write_run_config(hyperparameters, train_env=env)   # config, git commit, versions, accounts
+model.learn(config.TOTAL_STEPS, callback=[TrainEpisodeLogger(rec), EvalCurveCallback(rec)])
+rec.close()
+```
+
+`EvalCurveCallback` evaluates at step 0 and every `EVAL_FREQ` steps (writes `eval.csv`, saves
+`ckpt/step_<n>.zip`, redraws `learning_curve.png`), stops at exactly `TOTAL_STEPS` and runs the final
+evaluation (`final_eval.csv`, 300 battles). `TrainEpisodeLogger` writes `train_episodes.csv`.
+Non-SB3 arms call the recorder directly: `rec.evaluate(step, policy_fn, save_checkpoint)`,
+`rec.episode_end(step, info["battle_end"])`, `rec.final(step, policy_fn)`, `rec.log_scalars(step, {...})`.
+The recorder refuses to overwrite an existing run (`overwrite=True` to replace) and warns if `src/` or
+the team files have uncommitted changes. Smoke runs: `RunRecorder(..., suffix="smoke", n_eval=6)`.
+
+Timing on the dev laptop: one 90-battle evaluation of the Transformer policy takes about 12 s (CPU).

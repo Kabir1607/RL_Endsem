@@ -11,6 +11,8 @@ CHECKPOINT_REVISION (the last one whose observation layout matches our pinned VG
 They are loaded into a freshly built MaskedActorCriticPolicy with torch.load(weights_only=True), never
 with PPO.load (which would unpickle the downloaded file). Policies sample from their action distribution
 (deterministic=False), as in VGC-Bench's own cross-play evaluation, so they are not trivially exploitable.
+Their sampling uses a private, seeded torch RNG state (IsolatedPolicyPlayer), so an opponent never
+advances the learner's random stream and is reproducible from its seed.
 """
 
 import io
@@ -59,8 +61,26 @@ def load_vgcbench_policy(path, device="cpu"):
     return policy
 
 
-def make_opponent(name, battle_format=config.BATTLE_FORMAT, device="cpu", **player_kwargs):
-    """A Player for `name`. player_kwargs go to the Player constructor (accounts, start_listening, ...)."""
+class IsolatedPolicyPlayer(vgcbench.PolicyPlayer):
+    """PolicyPlayer that samples with its own CPU torch RNG state, restoring the caller's afterwards."""
+
+    def __init__(self, *args, seed=0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._rng_state = torch.Generator().manual_seed(seed).get_state()
+
+    def choose_move(self, battle):
+        caller = torch.get_rng_state()
+        torch.set_rng_state(self._rng_state)
+        try:
+            return super().choose_move(battle)
+        finally:
+            self._rng_state = torch.get_rng_state()
+            torch.set_rng_state(caller)
+
+
+def make_opponent(name, battle_format=config.BATTLE_FORMAT, device="cpu", seed=0, **player_kwargs):
+    """A Player for `name`. player_kwargs go to the Player constructor (accounts, start_listening, ...).
+    Policy opponents run on `device` (keep "cpu": their RNG isolation covers the CPU generator only)."""
     if name in BASELINES:
         return BASELINES[name](battle_format=battle_format, **player_kwargs)
     if name not in CHECKPOINTS:
@@ -69,4 +89,5 @@ def make_opponent(name, battle_format=config.BATTLE_FORMAT, device="cpu", **play
     if not path.exists():
         raise FileNotFoundError(f"{path} missing: run `python scripts/download_models.py`")
     policy = load_vgcbench_policy(path, device)
-    return vgcbench.PolicyPlayer(policy=policy, deterministic=False, battle_format=battle_format, **player_kwargs)
+    return IsolatedPolicyPlayer(policy=policy, deterministic=False, battle_format=battle_format, seed=seed,
+                                **player_kwargs)

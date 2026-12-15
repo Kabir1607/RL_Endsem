@@ -200,7 +200,7 @@ def make_env(env_name, split, seed, role="train", reward="baseline", opponent=co
     env.agent2.update_team(opp_teams)
     env.agent1.teampreview = fixed_teampreview
     env.agent2.teampreview = fixed_teampreview
-    opp_player = make_opponent(opponent, start_listening=False, device=device)
+    opp_player = make_opponent(opponent, start_listening=False, device=device, seed=seed)
     wrapped = PerishEnv(SingleAgentWrapper(env, opp_player), reward, opp_teams)
     wrapped.meta = dict(env=env_name, split=split, seed=seed, role=role, reward=reward, opponent=opponent,
                         accounts=(env.agent1.username, env.agent2.username))
