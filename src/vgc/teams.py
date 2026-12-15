@@ -1,6 +1,11 @@
-"""Opponent teambuilders: one team per battle, uniformly random over an environment's training teams
-(invariant 7), or stratified over a fixed list (evaluation, H1). Each records the team ids it sent, so
-the env knows the opponent's sheet without guessing."""
+"""Opponent teambuilders: one (team, opponent agent) pair per battle.
+
+Training: team uniformly random over an environment's training teams (invariant 7), opponent agent drawn
+from the opponent pool with its weights; the two draws use separate seeded RNGs, so the team sequence of
+a seed is the same whatever the pool. Evaluation and H1: stratified over team x opponent cells in a fixed
+order. Each builder records what it sent (`sent`: team ids, `sent_opp`: agent names), so the env knows
+the opponent's sheet and agent without guessing. yield_team() is called once per battle, at the start.
+"""
 
 import random
 
@@ -17,46 +22,82 @@ def fixed_teampreview(battle):
     return "/team " + "".join(str(i) for i in range(1, config.N_TEAM + 1))
 
 
-class OpponentTeambuilder(Teambuilder):
-    def __init__(self):
-        self.sent = []
+def parse_pool(spec):
+    """Opponent spec -> ((name, weight), ...) with weights summing to 1.
 
-    def next_id(self):
+    spec: a name ("bc"), a list/tuple of names (equal weights) or a dict {name: weight}.
+    """
+    if isinstance(spec, str):
+        items = [(spec, 1.0)]
+    elif isinstance(spec, dict):
+        items = [(k, float(v)) for k, v in spec.items()]
+    else:
+        items = [(name, 1.0) for name in spec]
+    names = [n for n, _ in items]
+    if not items or len(set(names)) != len(names) or any(w <= 0 for _, w in items):
+        raise ValueError(f"bad opponent pool {spec!r}")
+    total = sum(w for _, w in items)
+    return tuple((n, w / total) for n, w in items)
+
+
+def pool_label(spec):
+    """Short label for file names and run configs, e.g. "bc+bcsp20+bcsp100"."""
+    return "+".join(n for n, _ in parse_pool(spec))
+
+
+class OpponentTeambuilder(Teambuilder):
+    def __init__(self, pool):
+        self.pool = parse_pool(pool)
+        self.opponents = tuple(n for n, _ in self.pool)
+        self.sent = []
+        self.sent_opp = []
+
+    def next_cell(self):
         raise NotImplementedError
 
     def yield_team(self):
-        tid = self.next_id()
+        tid, opp = self.next_cell()
         self.sent.append(tid)
+        self.sent_opp.append(opp)
         return OPP_PACKED[tid]
 
 
 class RandomOpponentTeambuilder(OpponentTeambuilder):
-    """Uniform over `team_ids` (default: the environment's training teams), from a seeded RNG."""
+    """Team uniform over `team_ids` (default: the environment's training teams); opponent agent by weight."""
 
-    def __init__(self, env, seed, team_ids=None):
-        super().__init__()
+    def __init__(self, env, seed, team_ids=None, pool=config.OPPONENT):
+        super().__init__(pool)
         self.team_ids = tuple(team_ids or config.TRAIN_TEAMS[env])
         self.rng = random.Random(seed)
+        self.opp_rng = random.Random(f"opponent-{seed}")
+        self.weights = tuple(w for _, w in self.pool)
 
-    def next_id(self):
-        return self.rng.choice(self.team_ids)
+    def next_cell(self):
+        tid = self.rng.choice(self.team_ids)
+        opp = self.opponents[0] if len(self.opponents) == 1 else \
+            self.opp_rng.choices(self.opponents, weights=self.weights)[0]
+        return tid, opp
 
 
 class StratifiedOpponentTeambuilder(OpponentTeambuilder):
-    """n_per_team battles against each team in a fixed order, then repeats. restart() before each use."""
+    """n_per_team battles against each team in a fixed order, cycling through the opponent agents within
+    each team's block (so each team x agent cell gets n_per_team / k battles). restart() before each use."""
 
-    def __init__(self, team_ids, n_per_team):
-        super().__init__()
+    def __init__(self, team_ids, n_per_team, pool=config.OPPONENT):
+        super().__init__(pool)
         self.team_ids = tuple(team_ids)
         self.restart(n_per_team)
 
     def restart(self, n_per_team=None):
         if n_per_team is not None:
+            k = len(self.opponents)
+            if n_per_team % k:
+                raise ValueError(f"n_per_team {n_per_team} is not divisible by {k} opponent agents")
             self.n_per_team = n_per_team
-            self.schedule = [tid for tid in self.team_ids for _ in range(n_per_team)]
+            self.schedule = [(tid, self.opponents[j % k]) for tid in self.team_ids for j in range(n_per_team)]
         self.i = 0
 
-    def next_id(self):
-        tid = self.schedule[self.i % len(self.schedule)]
+    def next_cell(self):
+        cell = self.schedule[self.i % len(self.schedule)]
         self.i += 1
-        return tid
+        return cell

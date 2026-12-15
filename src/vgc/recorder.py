@@ -4,6 +4,7 @@
         run_config.json      every config value, hyperparameters, git commit + dirty flag, submodule
                              commits, library versions, accounts
         eval.csv             one row per in-training evaluation (step 0 and every EVAL_FREQ steps)
+        eval_cells.csv       per evaluation, one row per held-out team x opponent agent (long format)
         train_episodes.csv   one row per training battle
         final_eval.csv       the end-of-run evaluation (N_FINAL_EVAL battles)
         learning_curve.png   redrawn after every evaluation
@@ -32,14 +33,16 @@ from pathlib import Path
 import numpy as np
 
 from vgc import config
-from vgc.evaluate import EVAL_FIELDS, evaluate, final_evaluation, make_eval_env
+from vgc.evaluate import CELL_FIELDS, EVAL_FIELDS, evaluate, final_evaluation, make_eval_env
+from vgc.teams import pool_label
 from vgc.plotting import plot_run
 
 RUN_KEYS = ["run_id", "arm", "env", "reward", "seed"]
-EPISODE_FIELDS = ["step", "battle_idx", "opp_team", "outcome", "len_steps", "len_turns", "disc_shaping_sum",
+EPISODE_FIELDS = ["step", "battle_idx", "opp_team", "opponent", "outcome", "len_steps", "len_turns", "disc_shaping_sum",
                   "ep_return_shaped", "perish_song_used", "perish_faints", "fallback_count", "truncated"]
-EVAL_ROW_FIELDS = [*RUN_KEYS, "step", "battles_trained", *EVAL_FIELDS, "wall_time_s"]
-FINAL_ROW_FIELDS = [*RUN_KEYS, "step", "battles_trained", "opponent", *EVAL_FIELDS, "wall_time_s"]
+EVAL_ROW_FIELDS = [*RUN_KEYS, "opponent", "step", "battles_trained", *EVAL_FIELDS, "wall_time_s"]
+FINAL_ROW_FIELDS = EVAL_ROW_FIELDS
+CELLS_ROW_FIELDS = [*RUN_KEYS, "phase", "step", *CELL_FIELDS]
 PACKAGES = ["poke-env", "stable-baselines3", "sb3-contrib", "gymnasium", "torch", "numpy", "pandas"]
 TRACKED_PATHS = ["src", "perish_study_teams", "showdown-custom-formats.ts", "requirements.txt", "pyproject.toml"]
 
@@ -104,7 +107,8 @@ class RunRecorder:
                 raise FileExistsError(f"{self.dir} already has results; pass overwrite=True to replace them")
             shutil.rmtree(self.dir)
         (self.dir / "ckpt").mkdir(parents=True)
-        self.opponent = opponent
+        self.opponent = pool_label(opponent)
+        self.opponent_spec = opponent
         self.n_eval = n_eval
         self.eval_env = make_eval_env(env, seed, arm, opponent, reward) if eval_env is None else eval_env
         self.battles = 0
@@ -112,7 +116,8 @@ class RunRecorder:
         self._episodes_file = (self.dir / "train_episodes.csv").open("w", newline="")
         self._episodes = csv.DictWriter(self._episodes_file, EPISODE_FIELDS, extrasaction="ignore")
         self._episodes.writeheader()
-        for name, fields in (("eval.csv", EVAL_ROW_FIELDS), ("final_eval.csv", FINAL_ROW_FIELDS)):
+        for name, fields in (("eval.csv", EVAL_ROW_FIELDS), ("final_eval.csv", FINAL_ROW_FIELDS),
+                             ("eval_cells.csv", CELLS_ROW_FIELDS)):
             with (self.dir / name).open("w", newline="") as f:
                 csv.DictWriter(f, fields).writeheader()
         self._diagnostics = None
@@ -131,7 +136,7 @@ class RunRecorder:
         if train_env is not None:
             accounts["train"] = _accounts(train_env)
         cfg = {k: v for k, v in vars(config).items() if k.isupper()}
-        data = dict(**self.keys, opponent=self.opponent, n_eval=self.n_eval, hyperparameters=hyperparameters, config=cfg,
+        data = dict(**self.keys, opponent=self.opponent, opponent_pool=self.opponent_spec, n_eval=self.n_eval, hyperparameters=hyperparameters, config=cfg,
                     extra=extra or {}, git=git_state(), accounts=accounts, python=platform.python_version(),
                     versions={p: metadata.version(p) for p in PACKAGES},
                     started=time.strftime("%Y-%m-%d %H:%M:%S"))
@@ -160,20 +165,27 @@ class RunRecorder:
 
     def record_eval(self, step, summary):
         """Append an evaluation summary (evaluate.EVAL_FIELDS) to eval.csv and redraw the plot."""
-        row = dict(**self.keys, step=step, battles_trained=self.battles,
+        row = dict(**self.keys, opponent=self.opponent, step=step, battles_trained=self.battles,
                    **{k: summary[k] for k in EVAL_FIELDS}, wall_time_s=round(time.time() - self.t0, 1))
         with (self.dir / "eval.csv").open("a", newline="") as f:
             csv.DictWriter(f, EVAL_ROW_FIELDS).writerow(row)
+        self._write_cells("eval", step, summary)
         plot_run(self.dir)
         return row
+
+    def _write_cells(self, phase, step, summary):
+        with (self.dir / "eval_cells.csv").open("a", newline="") as f:
+            csv.DictWriter(f, CELLS_ROW_FIELDS).writerows(
+                dict(**self.keys, phase=phase, step=step, **c) for c in summary.get("cells", []))
 
     def final(self, step, policy_fn, n=config.N_FINAL_EVAL):
         """Final evaluation of the last policy (N_FINAL_EVAL battles); writes final_eval.csv."""
         summary = final_evaluation(policy_fn, self.eval_env, n)
-        row = dict(**self.keys, step=step, battles_trained=self.battles, opponent=self.opponent,
+        row = dict(**self.keys, opponent=self.opponent, step=step, battles_trained=self.battles,
                    **{k: summary[k] for k in EVAL_FIELDS}, wall_time_s=round(time.time() - self.t0, 1))
         with (self.dir / "final_eval.csv").open("a", newline="") as f:
             csv.DictWriter(f, FINAL_ROW_FIELDS).writerow(row)
+        self._write_cells("final", step, summary)
         return row
 
     def log_scalars(self, step, values):

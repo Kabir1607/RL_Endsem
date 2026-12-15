@@ -1,5 +1,5 @@
 """The shared environment (context.md Section 4.3): poke-env DoublesEnv + SingleAgentWrapper against a fixed
-opponent, wrapped so that
+opponent agent (or a pool of agents, one drawn per battle), wrapped so that
 
 * one step = one decision request for both slots (wait requests are stepped through internally);
 * observations are {"observation": float32 (encoder.OBS_LEN,), "action_mask": int8 (214,)}, the layout
@@ -14,8 +14,6 @@ opponent, wrapped so that
 See NOTES.md for the poke-env behaviour each piece works around.
 """
 
-import itertools
-
 import numpy as np
 from gymnasium import Wrapper
 from gymnasium.spaces import Box, Dict, MultiDiscrete
@@ -25,7 +23,8 @@ from poke_env.environment import DoublesEnv, SingleAgentWrapper
 from vgc import actions, config, encoder, mechanics, teamsheet
 from vgc.opponents import make_opponent
 from vgc.reward import ShapedReward
-from vgc.teams import RandomOpponentTeambuilder, StratifiedOpponentTeambuilder, fixed_teampreview
+from vgc.teams import (RandomOpponentTeambuilder, StratifiedOpponentTeambuilder, fixed_teampreview, parse_pool,
+                       pool_label)
 
 SPLITS = ("train", "eval", "all")
 ROLE_ACCOUNTS = {"train": ("agent", "opp"), "eval": ("eval", "evopp")}
@@ -53,13 +52,15 @@ class PerishDoublesEnv(DoublesEnv):
 class PerishEnv(Wrapper):
     """Gymnasium wrapper around SingleAgentWrapper(PerishDoublesEnv, opponent). See module docstring."""
 
-    def __init__(self, env, reward_kind, opp_teams, max_steps=config.MAX_EPISODE_STEPS):
+    def __init__(self, env, reward_kind, opp_teams, players, max_steps=config.MAX_EPISODE_STEPS):
         super().__init__(env)
         self.observation_space = OBSERVATION_SPACE
         self.action_space = ACTION_SPACE
         self.reward_fn = ShapedReward(reward_kind)
         self.reward_kind = reward_kind
         self.opp_teams = opp_teams
+        self.players = players  # opponent agent name -> Player (choose_move only)
+        self.opp_name = None
         self.max_steps = max_steps
         self._mask = None
         self.team_id = None
@@ -96,12 +97,23 @@ class PerishEnv(Wrapper):
         self._mask = mask
         return {"observation": np.asarray(raw["observation"], dtype=np.float32), "action_mask": mask}
 
+    def _use_opponent(self, name):
+        """Make `name` decide for the opponent side of the battle that reset() just started (the opponent
+        is only asked for choose_move, so swapping it between battles is safe)."""
+        player = self.players[name]
+        if self.env.opponent is not player:
+            self.env.opponent = player
+            player.reset_battles()
+            player._battles[self.poke_env.battle2.battle_tag] = self.poke_env.battle2
+
     # ---- gymnasium API ----
 
     def reset(self, *, seed=None, options=None):
         raw, info = self.env.reset(seed=seed, options=options)
         battle = self.battle
         self.team_id = self.opp_teams.sent[-1]
+        self.opp_name = self.opp_teams.sent_opp[-1]
+        self._use_opponent(self.opp_name)
         seen = teamsheet.identify_team(battle)
         if seen != self.team_id:
             raise RuntimeError(f"{battle.battle_tag}: teambuilder sent {self.team_id} but preview shows {seen}")
@@ -132,6 +144,7 @@ class PerishEnv(Wrapper):
             info["battle_end"] = dict(
                 battle_tag=battle.battle_tag,
                 opp_team=self.team_id,
+                opponent=self.opp_name,
                 outcome=int(r),
                 truncated=truncated,
                 len_steps=self._steps,
@@ -160,10 +173,6 @@ def _perish_related(battle, action):
     return False
 
 
-_used_prefixes = set()
-_instance = itertools.count()
-
-
 def make_env(env_name, split, seed, role="train", reward="baseline", opponent=config.OPPONENT, arm="env",
              n_per_team=None, team_ids=None, monitor=True, device="cpu"):
     """Build one wrapped env (context.md Section 4.3).
@@ -172,15 +181,14 @@ def make_env(env_name, split, seed, role="train", reward="baseline", opponent=co
     "eval" = stratified over the held-out teams 08-10, n_per_team each (default N_EVAL / 3), fixed order;
     "all" = stratified over all 10 teams. team_ids overrides the team list of the split.
     role: "train" or "eval" (selects the account roles). arm: short tag for usernames (<= 6 chars).
-    reward: "baseline" or "perish". opponent: a name from vgc.opponents.NAMES.
+    reward: "baseline" or "perish". opponent: an agent name from vgc.opponents.NAMES, or a pool (tuple of
+    names, or dict name -> weight); default config.OPPONENT. With a pool, training draws an agent per battle
+    (seeded) and "eval"/"all" cycle through the agents within each team's block.
     """
     if env_name not in config.ENVS or split not in SPLITS:
         raise ValueError(f"env_name {env_name!r} / split {split!r}")
     agent_role, opp_role = ROLE_ACCOUNTS[role]
-    prefix = f"{arm[:6]}{env_name}{seed}"
-    if (prefix, role) in _used_prefixes:  # two envs with the same accounts in one process would collide
-        prefix = f"{arm[:4]}{env_name}{seed}{next(_instance) % 100}"
-    _used_prefixes.add((prefix, role))
+    prefix = f"{arm[:6]}{env_name}{seed}"  # config.account_name keeps names unique within the process
     env = PerishDoublesEnv(
         account_configuration1=AccountConfiguration(config.account_name(prefix, agent_role), None),
         account_configuration2=AccountConfiguration(config.account_name(prefix, opp_role), None),
@@ -193,16 +201,20 @@ def make_env(env_name, split, seed, role="train", reward="baseline", opponent=co
         strict=True,
     )
     if split == "train":
-        opp_teams = RandomOpponentTeambuilder(env_name, seed, team_ids)
+        opp_teams = RandomOpponentTeambuilder(env_name, seed, team_ids, pool=opponent)
     else:
         ids = team_ids or (config.EVAL_TEAMS[env_name] if split == "eval" else tuple(config.ENV_TEAM_FILES[env_name]))
-        opp_teams = StratifiedOpponentTeambuilder(ids, n_per_team or config.N_EVAL // len(ids))
+        opp_teams = StratifiedOpponentTeambuilder(ids, n_per_team or config.N_EVAL // len(ids), pool=opponent)
     env.agent2.update_team(opp_teams)
     env.agent1.teampreview = fixed_teampreview
     env.agent2.teampreview = fixed_teampreview
-    opp_player = make_opponent(opponent, start_listening=False, device=device, seed=seed)
-    wrapped = PerishEnv(SingleAgentWrapper(env, opp_player), reward, opp_teams)
-    wrapped.meta = dict(env=env_name, split=split, seed=seed, role=role, reward=reward, opponent=opponent,
+    pool = parse_pool(opponent)
+    players = {name: make_opponent(name, start_listening=False, device=device, seed=1000 * seed + i)
+               for i, (name, _) in enumerate(pool)}
+    first = next(iter(players.values()))
+    wrapped = PerishEnv(SingleAgentWrapper(env, first), reward, opp_teams, players)
+    wrapped.meta = dict(env=env_name, split=split, seed=seed, role=role, reward=reward, opponent=pool_label(opponent),
+                        opponent_pool=pool,
                         accounts=(env.agent1.username, env.agent2.username))
     if monitor:
         from stable_baselines3.common.monitor import Monitor

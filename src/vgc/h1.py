@@ -1,13 +1,16 @@
 """H1 (context.md Section 7.1): scripted Perish pilot vs scripted attack pilot, in Env A and Env B.
 
-For each environment and pilot: n battles per opponent team over all 10 teams (stratified, fixed order),
-the pilot as a poke-env player against `--opponent`. Writes
+For each opponent agent, environment and pilot: n battles per opponent team over all 10 teams
+(stratified, fixed order), the pilot as a poke-env player against that agent. With several agents (an
+opponent pool), each agent is run separately and the rows with opponent "pool" combine them (equal
+battles per agent, i.e. the pool's equal weights). Writes
     results/h1_battles.csv   one row per battle
     results/h1.csv           per (env, pilot, team) and per (env, pilot) pooled ("all")
     figures/h1.png           grouped bars (Env A, Env B) x (perish, attack) with Wilson intervals
 and prints the gate decision (perish > attack in A and attack > perish in B, non-overlapping intervals).
 
-    python -m vgc.h1 --n-per-team 100 --opponent heuristic
+    python -m vgc.h1                                   # config.OPPONENT (the pool), 100 per team
+    python -m vgc.h1 --opponents heuristic --n-per-team 100
     python -m vgc.h1 --n-per-team 10 --envs A --suffix smoke       # quick check
 """
 
@@ -24,7 +27,7 @@ from vgc import config, mechanics, teamsheet
 from vgc.metrics import wilson
 from vgc.opponents import NAMES, make_opponent
 from vgc.pilots import PILOTS, PilotPlayer
-from vgc.teams import StratifiedOpponentTeambuilder, fixed_teampreview
+from vgc.teams import StratifiedOpponentTeambuilder, fixed_teampreview, parse_pool
 
 BATTLE_FIELDS = ["env", "pilot", "opponent", "opp_team", "battle_tag", "outcome", "turns", "perish_song_used",
                  "perish_song_uses", "perish_faints", "our_perish_faints", "seq_completed", "perish_win",
@@ -38,7 +41,7 @@ def play(env_name, pilot_name, opponent, n_per_team, seed, concurrency):
     """Run one (env, pilot) block; return per-battle rows."""
     team_ids = tuple(config.ENV_TEAM_FILES[env_name])
     pilot = PILOTS[pilot_name](epsilon=0.0, seed=seed)
-    tag = f"h1{pilot_name[0]}{env_name}"
+    tag = f"h1{pilot_name[0]}{env_name}{opponent[:5]}"
     us = PilotPlayer(
         pilot,
         account_configuration=AccountConfiguration(config.account_name(tag, "agent"), None),
@@ -49,7 +52,7 @@ def play(env_name, pilot_name, opponent, n_per_team, seed, concurrency):
         opponent,
         account_configuration=AccountConfiguration(config.account_name(tag, "opp"), None),
         server_configuration=config.SERVER_CONFIGURATION,
-        team=StratifiedOpponentTeambuilder(team_ids, n_per_team), accept_open_team_sheet=True,
+        team=StratifiedOpponentTeambuilder(team_ids, n_per_team, pool=opponent), accept_open_team_sheet=True,
         max_concurrent_battles=concurrency, log_level=40)
     opp.teampreview = fixed_teampreview
     fallback_tags, landed_tags = set(), set()
@@ -99,9 +102,9 @@ def summarise(rows, **keys):
     )
 
 
-def gate(summary):
+def gate(summary, opponent):
     """H1 holds if perish > attack in A and attack > perish in B, with non-overlapping Wilson intervals."""
-    pooled = {(r["env"], r["pilot"]): r for r in summary if r["opp_team"] == "all"}
+    pooled = {(r["env"], r["pilot"]): r for r in summary if r["opp_team"] == "all" and r["opponent"] == opponent}
     verdict = {}
     for env, better, worse in (("A", "perish", "attack"), ("B", "attack", "perish")):
         if (env, better) in pooled and (env, worse) in pooled:
@@ -109,13 +112,25 @@ def gate(summary):
     return verdict
 
 
-def plot(summary, path, title):
+def plot(summary, path, opponents):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    pooled = {(r["env"], r["pilot"]): r for r in summary if r["opp_team"] == "all"}
+    fig, axes = plt.subplots(1, len(opponents), figsize=(4.6 * len(opponents), 3.6), sharey=True, squeeze=False)
+    for ax, opponent in zip(axes[0], opponents):
+        _plot_one(ax, summary, opponent)
+    axes[0][0].set_ylabel("win rate (Wilson 95%)")
+    fig.tight_layout()
+    path.parent.mkdir(exist_ok=True)
+    tmp = path.with_suffix(".tmp.png")
+    fig.savefig(tmp, dpi=150)
+    tmp.replace(path)
+    plt.close(fig)
+
+
+def _plot_one(ax, summary, opponent):
+    pooled = {(r["env"], r["pilot"]): r for r in summary if r["opp_team"] == "all" and r["opponent"] == opponent}
     envs = [e for e in config.ENVS if any(k[0] == e for k in pooled)]
-    fig, ax = plt.subplots(figsize=(5.5, 3.6))
     width = 0.36
     colors = {"perish": "#7b4fa0", "attack": "#d0782a"}
     for j, pilot in enumerate(("perish", "attack")):
@@ -129,17 +144,10 @@ def plot(summary, path, title):
             err[0].append(r["win_rate"] - r["wilson_low"])
             err[1].append(r["wilson_high"] - r["win_rate"])
         ax.bar(xs, ys, width, yerr=err, capsize=4, color=colors[pilot], label=f"{pilot} pilot")
-    ax.set_xticks(range(len(envs)), [f"Env {e}\n({'Perish favoured' if e == 'A' else 'Perish countered'})" for e in envs])
+    ax.set_xticks(range(len(envs)), [f"Env {e}\n({'favoured' if e == 'A' else 'countered'})" for e in envs])
     ax.set_ylim(0, 1)
-    ax.set_ylabel("win rate (Wilson 95%)")
-    ax.set_title(title, fontsize=10)
-    ax.legend(frameon=False)
-    fig.tight_layout()
-    path.parent.mkdir(exist_ok=True)
-    tmp = path.with_suffix(".tmp.png")
-    fig.savefig(tmp, dpi=150)
-    tmp.replace(path)
-    plt.close(fig)
+    ax.set_title(f"vs {opponent}", fontsize=10)
+    ax.legend(frameon=False, fontsize=8)
 
 
 def write_csv(path, rows, fields):
@@ -155,35 +163,52 @@ def main():
     ap.add_argument("--n-per-team", type=int, default=config.H1_BATTLES_PER_TEAM)
     ap.add_argument("--envs", nargs="+", default=list(config.ENVS))
     ap.add_argument("--pilots", nargs="+", default=["perish", "attack"])
-    ap.add_argument("--opponent", default=config.OPPONENT, choices=NAMES)
+    ap.add_argument("--opponents", nargs="+", default=[n for n, _ in parse_pool(config.OPPONENT)], choices=NAMES)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--suffix", default="", help="appended to output names, e.g. smoke")
     args = ap.parse_args()
     torch.manual_seed(args.seed)
     torch.set_num_threads(4)
-    suffix = f"_{args.opponent}" + (f"_{args.suffix}" if args.suffix else "")
+    label = "+".join(args.opponents)
+    suffix = f"_{label}" + (f"_{args.suffix}" if args.suffix else "")
     rows, summary = [], []
     for env_name in args.envs:
         for pilot_name in args.pilots:
-            t0 = time.time()
-            block = play(env_name, pilot_name, args.opponent, args.n_per_team, args.seed, args.concurrency)
-            rows += block
-            keys = dict(env=env_name, pilot=pilot_name, opponent=args.opponent)
-            for tid in config.ENV_TEAM_FILES[env_name]:
-                summary.append(summarise([r for r in block if r["opp_team"] == tid], **keys, opp_team=tid))
-            pooled = summarise(block, **keys, opp_team="all")
-            summary.append(pooled)
-            print(f"{env_name} {pilot_name:6s} vs {args.opponent}: win {pooled['win_rate']:.3f} "
-                  f"[{pooled['wilson_low']:.3f}, {pooled['wilson_high']:.3f}] n={pooled['battles']} "
-                  f"song/battle {pooled['perish_song_uses_per_battle']:.2f} "
-                  f"seq {pooled['seq_completion_rate']:.2f} fallback {pooled['pilot_fallback_rate']:.2f} "
-                  f"({time.time() - t0:.0f}s)", flush=True)
+            keys = dict(env=env_name, pilot=pilot_name)
+            block_all = []
+            for opponent in args.opponents:
+                t0 = time.time()
+                block = play(env_name, pilot_name, opponent, args.n_per_team, args.seed, args.concurrency)
+                block_all += block
+                for tid in config.ENV_TEAM_FILES[env_name]:
+                    summary.append(summarise([r for r in block if r["opp_team"] == tid], **keys, opponent=opponent,
+                                             opp_team=tid))
+                pooled = summarise(block, **keys, opponent=opponent, opp_team="all")
+                summary.append(pooled)
+                report(pooled, time.time() - t0)
+            rows += block_all
+            if len(args.opponents) > 1:
+                for tid in config.ENV_TEAM_FILES[env_name]:
+                    summary.append(summarise([r for r in block_all if r["opp_team"] == tid], **keys,
+                                             opponent="pool", opp_team=tid))
+                pooled = summarise(block_all, **keys, opponent="pool", opp_team="all")
+                summary.append(pooled)
+                report(pooled, 0)
     write_csv(config.RESULTS_DIR / f"h1_battles{suffix}.csv", rows, BATTLE_FIELDS)
     write_csv(config.RESULTS_DIR / f"h1{suffix}.csv", summary, SUMMARY_FIELDS)
-    plot(summary, config.FIGURES_DIR / f"h1{suffix}.png", f"H1: scripted pilots vs {args.opponent}")
-    verdict = gate(summary)
-    print("H1 gate:", {e: ("holds" if v else "fails") for e, v in verdict.items()})
+    panels = list(args.opponents) + (["pool"] if len(args.opponents) > 1 else [])
+    plot(summary, config.FIGURES_DIR / f"h1{suffix}.png", panels)
+    for opponent in panels:
+        verdict = gate(summary, opponent)
+        print(f"H1 gate vs {opponent}:", {e: ("holds" if v else "fails") for e, v in verdict.items()})
+
+
+def report(r, seconds):
+    print(f"{r['env']} {r['pilot']:6s} vs {r['opponent']:8s}: win {r['win_rate']:.3f} "
+          f"[{r['wilson_low']:.3f}, {r['wilson_high']:.3f}] n={r['battles']} "
+          f"song/battle {r['perish_song_uses_per_battle']:.2f} seq {r['seq_completion_rate']:.2f} "
+          f"fallback {r['pilot_fallback_rate']:.2f} ({seconds:.0f}s)", flush=True)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,9 @@ its own Showdown accounts, so it never touches the training env or the training 
     summary = evaluate(PerishPilot().as_policy(env), env=env, n=90)   # pilots read env's live battle
 
 The summary dict has the eval.csv metric columns (EVAL_FIELDS); wr_08, wr_09, wr_10 are the win rates
-against the environment's held-out teams 08, 09, 10 (same column names for Env A and Env B).
+against the environment's held-out teams 08, 09, 10 (same column names for Env A and Env B). With an
+opponent pool, battles are stratified over team x agent and summary["cells"] has one CELL_FIELDS record
+per (team, agent) cell (written to eval_cells.csv by the recorder).
 """
 
 import numpy as np
@@ -24,6 +26,8 @@ assert TEAM_COLUMNS == tuple(f"wr_{tid[1:]}" for tid in config.EVAL_TEAMS["B"])
 EVAL_FIELDS = ["eval_n", "wins", "losses", "ties", "win_rate", "wilson_low", "wilson_high", *TEAM_COLUMNS,
                "perish_use_rate", "perish_win_share", "seq_completion_rate", "mean_len_steps", "mean_len_turns",
                "fallback_rate", "truncated"]
+CELL_FIELDS = ["opp_team", "opponent", "battles", "wins", "losses", "win_rate", "perish_use_rate",
+               "perish_win_share", "seq_completion_rate"]
 
 
 def make_eval_env(env_name, seed=0, arm="eval", opponent=config.OPPONENT, reward="baseline"):
@@ -59,21 +63,39 @@ def evaluate(policy_fn, env_name=None, n=config.N_EVAL, stratified=True, env=Non
     try:
         teams = env.get_wrapper_attr("opp_teams")
         if stratified:
-            if n % len(teams.team_ids):
-                raise ValueError(f"n = {n} is not divisible by {len(teams.team_ids)} held-out teams")
+            cells = len(teams.team_ids) * len(teams.opponents)
+            if n % cells:
+                raise ValueError(f"n = {n} is not divisible by {len(teams.team_ids)} held-out teams x "
+                                 f"{len(teams.opponents)} opponent agents")
             teams.restart(n // len(teams.team_ids))
         battles = run_battles(policy_fn, env, n)
     finally:
         if own_env:
             env.close()
-    summary = summarise(battles, teams.team_ids, stratified)
+    summary = summarise(battles, teams.team_ids, stratified, teams.opponents)
     if return_battles:
         summary["battles"] = battles
     return summary
 
 
-def summarise(battles, team_ids, stratified=True):
+def cell_record(battles, **keys):
     n = len(battles)
+    wins = sum(b["outcome"] == 1 for b in battles)
+    return dict(**keys, battles=n, wins=wins, losses=sum(b["outcome"] == -1 for b in battles),
+                win_rate=wins / n if n else float("nan"),
+                perish_use_rate=style_metrics.perish_use_rate(battles),
+                perish_win_share=style_metrics.perish_win_share(battles),
+                seq_completion_rate=style_metrics.seq_completion_rate(battles))
+
+
+def summarise(battles, team_ids, stratified=True, opponents=None):
+    n = len(battles)
+    opponents = tuple(opponents or sorted({b.get("opponent") for b in battles}))
+    cells = [cell_record([b for b in battles if b["opp_team"] == tid and b.get("opponent") == opp],
+                         opp_team=tid, opponent=opp) for tid in team_ids for opp in opponents]
+    if stratified and len({c["battles"] for c in cells}) != 1:
+        raise RuntimeError(f"evaluation not stratified over team x agent: "
+                           f"{ {(c['opp_team'], c['opponent']): c['battles'] for c in cells} }")
     outcomes = np.array([b["outcome"] for b in battles])
     wins, losses = int((outcomes == 1).sum()), int((outcomes == -1).sum())
     by_team = {tid: [b["outcome"] == 1 for b in battles if b["opp_team"] == tid] for tid in team_ids}
@@ -93,6 +115,7 @@ def summarise(battles, team_ids, stratified=True):
         mean_len_turns=float(np.mean([b["len_turns"] for b in battles])),
         fallback_rate=sum(b["fallback_count"] for b in battles) / steps,
         truncated=int(sum(b["truncated"] for b in battles)),
+        cells=cells,
     )
 
 

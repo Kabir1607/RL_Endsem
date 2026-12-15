@@ -23,11 +23,13 @@ def test_our_team_order():
     assert "perishsong" in teamsheet.OUR_SHEETS[1].moves
 
 
-def test_account_names_fit():
+def test_account_names_fit_and_never_repeat():
     for role in config.ROLE_ABBREV:
         assert len(config.account_name("abcdefghij", role)) <= config.MAX_USERNAME_LEN
     with pytest.raises(AssertionError):
         config.account_name("abcdefghijk", "agent")
+    names = [config.account_name("dup", "opp") for _ in range(50)]  # the ladder's old hang: same name twice
+    assert len(set(names)) == 50 and all(len(n) <= config.MAX_USERNAME_LEN for n in names)
 
 
 def test_encoder_sizes():

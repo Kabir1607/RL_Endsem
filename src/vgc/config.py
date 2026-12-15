@@ -76,7 +76,7 @@ DDQN_SEEDS = (0, 1, 2)
 
 EVAL_FREQ = 10_000
 N_EVAL = 90  # 30 per held-out team
-N_FINAL_EVAL = 300  # 100 per held-out team
+N_FINAL_EVAL = 297  # 99 per held-out team (spec: 300) so that 3 teams x 3 pool agents get 33 battles each
 WILSON_Z = 1.959964
 DISCOVERY_THRESHOLD = 0.5  # perish_use_rate for discovery_step
 DISCOVERY_CONSECUTIVE = 2
@@ -105,7 +105,13 @@ PER_EPS = 1e-6
 
 # ---------- opponents ----------
 
-OPPONENT = "heuristic"  # default opponent of make_env; see opponents.py for the others
+# Opponent pool (opponents.py names). A name, a tuple (equal weights) or a dict {name: weight}. Training
+# draws one agent per battle; evaluation is stratified over held-out team x agent. Chosen 2026-12-15:
+# VGC-Bench BC and two BC-initialised self-play checkpoints (~1.0, 1.3 and 1.4x the heuristic's strength).
+OPPONENT = ("bc", "bcsp20", "bcsp100")
+_POOL_SIZE = 1 if isinstance(OPPONENT, str) else len(OPPONENT)
+for _n in (N_EVAL, N_FINAL_EVAL):
+    assert _n % (3 * _POOL_SIZE) == 0, f"{_n} battles cannot be stratified over 3 teams x {_POOL_SIZE} agents"
 
 # ---------- Showdown accounts ----------
 
@@ -115,10 +121,19 @@ LAUNCH_TAG = secrets.token_hex(2)
 ROLE_ABBREV = {"agent": "ag", "opp": "op", "eval": "ev", "evopp": "eo"}
 
 
+_USED_NAMES = set()
+
+
 def account_name(prefix, role, tag=None):
-    """Unique per process, run and role, e.g. ddqnA0_ev_3f9a. prefix: at most 10 characters."""
-    name = f"{prefix}_{ROLE_ABBREV[role]}_{tag or LAUNCH_TAG}"
+    """A Showdown username, e.g. ddqnA0_ev_3f9a, never handed out twice in one process: a second player
+    with the same name gets |nametaken|, its login fails and its battles never start (NOTES.md). On a
+    repeat the 4-hex tag is redrawn, so the length stays <= 18. prefix: at most 10 characters."""
+    tag = tag or LAUNCH_TAG
+    name = f"{prefix}_{ROLE_ABBREV[role]}_{tag}"
+    while name in _USED_NAMES:
+        name = f"{prefix}_{ROLE_ABBREV[role]}_{secrets.token_hex(2)}"
     assert len(name) <= MAX_USERNAME_LEN, name
+    _USED_NAMES.add(name)
     return name
 
 
