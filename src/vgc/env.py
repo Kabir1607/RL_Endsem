@@ -1,0 +1,210 @@
+"""The shared environment (context.md Section 4.3): poke-env DoublesEnv + SingleAgentWrapper against a fixed
+opponent, wrapped so that
+
+* one step = one decision request for both slots (wait requests are stepped through internally);
+* observations are {"observation": float32 (encoder.OBS_LEN,), "action_mask": int8 (214,)}, the layout
+  VGC-Bench's policy reads; action_masks() returns the same mask as bool for sb3-contrib;
+* the action is MultiDiscrete([107, 107]); jointly illegal pairs are fixed by actions.resolve_joint and
+  counted (info["fallback"], battle_end["fallback_count"]);
+* gimmick (incl. Tera) indices are never legal (asserted; the format bans Tera for both sides);
+* the reward is computed once per step for our side only (reward.ShapedReward);
+* terminated = battle finished (ties included); truncated only at MAX_EPISODE_STEPS;
+* at the end of a battle info["battle_end"] summarises it (train_episodes.csv fields + style).
+
+See NOTES.md for the poke-env behaviour each piece works around.
+"""
+
+import itertools
+
+import numpy as np
+from gymnasium import Wrapper
+from gymnasium.spaces import Box, Dict, MultiDiscrete
+from poke_env import AccountConfiguration
+from poke_env.environment import DoublesEnv, SingleAgentWrapper
+
+from vgc import actions, config, encoder, mechanics, teamsheet
+from vgc.opponents import make_opponent
+from vgc.reward import ShapedReward
+from vgc.teams import RandomOpponentTeambuilder, StratifiedOpponentTeambuilder, fixed_teampreview
+
+SPLITS = ("train", "eval", "all")
+ROLE_ACCOUNTS = {"train": ("agent", "opp"), "eval": ("eval", "evopp")}
+GIMMICKS = np.array(list(config.GIMMICK_ACTIONS))
+MASK_SPACE = Box(0, 1, shape=(2 * config.ACT_LEN,), dtype=np.int8)
+OBSERVATION_SPACE = Dict({"observation": encoder.OBSERVATION_SPACE, "action_mask": MASK_SPACE})
+ACTION_SPACE = MultiDiscrete([config.ACT_LEN, config.ACT_LEN])
+_ZERO_OBS = np.zeros(encoder.OBS_LEN, dtype=np.float32)
+
+
+class PerishDoublesEnv(DoublesEnv):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.observation_spaces = {a: encoder.OBSERVATION_SPACE for a in self.possible_agents}
+
+    def embed_battle(self, battle):
+        if battle.player_username != self.agent1.username:
+            return _ZERO_OBS  # the opponent side's embedding is never used
+        return encoder.embed(battle)
+
+    def calc_reward(self, battle):
+        return 0.0  # computed once per step in PerishEnv (called here for both sides; NOTES.md)
+
+
+class PerishEnv(Wrapper):
+    """Gymnasium wrapper around SingleAgentWrapper(PerishDoublesEnv, opponent). See module docstring."""
+
+    def __init__(self, env, reward_kind, opp_teams, max_steps=config.MAX_EPISODE_STEPS):
+        super().__init__(env)
+        self.observation_space = OBSERVATION_SPACE
+        self.action_space = ACTION_SPACE
+        self.reward_fn = ShapedReward(reward_kind)
+        self.reward_kind = reward_kind
+        self.opp_teams = opp_teams
+        self.max_steps = max_steps
+        self._mask = None
+        self.team_id = None
+
+    # ---- access for policies, pilots and loggers ----
+
+    @property
+    def poke_env(self):
+        return self.env.env
+
+    @property
+    def battle(self):
+        return self.poke_env.battle1
+
+    @property
+    def opponent(self):
+        return self.env.opponent
+
+    @opponent.setter
+    def opponent(self, player):
+        self.env.opponent = player
+
+    def action_masks(self):
+        return self._mask.astype(bool)
+
+    def _obs(self, raw, terminal):
+        mask = np.asarray(raw["action_mask"], dtype=np.int8)
+        if not terminal:
+            m = mask.reshape(2, config.ACT_LEN)
+            if not m.any(axis=1).all():
+                raise RuntimeError(f"{self.battle.battle_tag}: a slot has no legal action")
+            if m[:, GIMMICKS].any():
+                raise RuntimeError(f"{self.battle.battle_tag}: gimmick index legal {np.flatnonzero(mask)}")
+        self._mask = mask
+        return {"observation": np.asarray(raw["observation"], dtype=np.float32), "action_mask": mask}
+
+    # ---- gymnasium API ----
+
+    def reset(self, *, seed=None, options=None):
+        raw, info = self.env.reset(seed=seed, options=options)
+        battle = self.battle
+        self.team_id = self.opp_teams.sent[-1]
+        seen = teamsheet.identify_team(battle)
+        if seen != self.team_id:
+            raise RuntimeError(f"{battle.battle_tag}: teambuilder sent {self.team_id} but preview shows {seen}")
+        self.reward_fn.reset(battle, self.team_id)
+        self._steps = 0
+        self._waits = 0
+        self._fallbacks = 0
+        return self._obs(raw, terminal=False), info
+
+    def step(self, action):
+        action = np.asarray(action, dtype=np.int64).reshape(2)
+        pre_battle = self.battle
+        perish_related = _perish_related(pre_battle, action)
+        action, fired = actions.resolve_joint(action, self._mask)
+        self._fallbacks += fired
+        raw, _, _, _, info = self.env.step(action)
+        while not self.battle.finished and not self.poke_env.agent1_to_move:
+            raw, _, _, _, info = self.env.step(np.zeros(2, dtype=np.int64))  # ignored: only the opponent acts
+            self._waits += 1
+        battle = self.battle
+        reward, r = self.reward_fn.step(battle)
+        self._steps += 1
+        terminated = battle.finished
+        truncated = not terminated and self._steps >= self.max_steps
+        obs = self._obs(raw, terminal=terminated)
+        info = dict(info, fallback=fired, perish_related=perish_related, executed_action=action)
+        if terminated or truncated:
+            info["battle_end"] = dict(
+                battle_tag=battle.battle_tag,
+                opp_team=self.team_id,
+                outcome=int(r),
+                truncated=truncated,
+                len_steps=self._steps,
+                len_turns=battle.turn,
+                wait_skips=self._waits,
+                fallback_count=self._fallbacks,
+                disc_shaping_sum=self.reward_fn.disc_shaping,
+                ep_return_shaped=self.reward_fn.shaped_return,
+                max_abs_shaping=self.reward_fn.max_abs_shaping,
+                **mechanics.battle_style(battle),
+            )
+        return obs, reward, terminated, truncated, info
+
+
+def _perish_related(battle, action):
+    """DDQN analysis tag (context.md 8.1): Perish Song chosen this step, or any active has a counter."""
+    actives = [*battle.active_pokemon, *battle.opponent_active_pokemon]
+    if any(mechanics.perish_count(m) is not None for m in actives):
+        return True
+    for slot, a in enumerate(action):
+        mon = battle.active_pokemon[slot]
+        if mon is not None and actions.is_move(a):
+            moves = list(mon.moves)[:4]
+            if actions.move_index(a) < len(moves) and moves[actions.move_index(a)] == "perishsong":
+                return True
+    return False
+
+
+_used_prefixes = set()
+_instance = itertools.count()
+
+
+def make_env(env_name, split, seed, role="train", reward="baseline", opponent=config.OPPONENT, arm="env",
+             n_per_team=None, team_ids=None, monitor=True, device="cpu"):
+    """Build one wrapped env (context.md Section 4.3).
+
+    env_name: "A" or "B". split: "train" = uniform random team per battle over teams 01-07 (seeded);
+    "eval" = stratified over the held-out teams 08-10, n_per_team each (default N_EVAL / 3), fixed order;
+    "all" = stratified over all 10 teams. team_ids overrides the team list of the split.
+    role: "train" or "eval" (selects the account roles). arm: short tag for usernames (<= 6 chars).
+    reward: "baseline" or "perish". opponent: a name from vgc.opponents.NAMES.
+    """
+    if env_name not in config.ENVS or split not in SPLITS:
+        raise ValueError(f"env_name {env_name!r} / split {split!r}")
+    agent_role, opp_role = ROLE_ACCOUNTS[role]
+    prefix = f"{arm[:6]}{env_name}{seed}"
+    if (prefix, role) in _used_prefixes:  # two envs with the same accounts in one process would collide
+        prefix = f"{arm[:4]}{env_name}{seed}{next(_instance) % 100}"
+    _used_prefixes.add((prefix, role))
+    env = PerishDoublesEnv(
+        account_configuration1=AccountConfiguration(config.account_name(prefix, agent_role), None),
+        account_configuration2=AccountConfiguration(config.account_name(prefix, opp_role), None),
+        battle_format=config.BATTLE_FORMAT,
+        server_configuration=config.SERVER_CONFIGURATION,
+        team=teamsheet.read_team(config.OUR_TEAM_FILE),
+        choose_on_teampreview=False,
+        accept_open_team_sheet=True,
+        log_level=40,
+        strict=True,
+    )
+    if split == "train":
+        opp_teams = RandomOpponentTeambuilder(env_name, seed, team_ids)
+    else:
+        ids = team_ids or (config.EVAL_TEAMS[env_name] if split == "eval" else tuple(config.ENV_TEAM_FILES[env_name]))
+        opp_teams = StratifiedOpponentTeambuilder(ids, n_per_team or config.N_EVAL // len(ids))
+    env.agent2.update_team(opp_teams)
+    env.agent1.teampreview = fixed_teampreview
+    env.agent2.teampreview = fixed_teampreview
+    opp_player = make_opponent(opponent, start_listening=False, device=device)
+    wrapped = PerishEnv(SingleAgentWrapper(env, opp_player), reward, opp_teams)
+    wrapped.meta = dict(env=env_name, split=split, seed=seed, role=role, reward=reward, opponent=opponent,
+                        accounts=(env.agent1.username, env.agent2.username))
+    if monitor:
+        from stable_baselines3.common.monitor import Monitor
+        return Monitor(wrapped)
+    return wrapped

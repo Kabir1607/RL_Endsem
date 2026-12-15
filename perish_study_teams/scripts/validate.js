@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 const {Teams, TeamValidator, Dex} = require('pokemon-showdown');
 const root = process.argv[2];
-const formats = ['gen9vgc2024regg', 'gen9vgc2025regi'];
+const formats = ['gen9vgc2024regg', 'gen9vgc2025regi', 'gen9vgc2025reginotera'];
 const PIVOT = ['uturn','voltswitch','flipturn','partingshot','teleport','batonpass','shedtail','chillyreception'];
 const FORCE = ['roar','whirlwind','dragontail','circlethrow'];
 const ANTI = ['taunt','encore','imprison'];
