@@ -1,0 +1,2 @@
+candidate,reference,battles,wins,losses,ties,win_rate,wilson_low,wilson_high,mean_turns,wall_s
+bcsp70,heuristic,300,212,88,0,0.7066666666666667,0.6527939122809436,0.7553136595315126,5.806666666666667,17.8

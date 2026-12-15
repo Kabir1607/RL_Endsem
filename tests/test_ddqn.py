@@ -251,9 +251,9 @@ def test_per_importance_weights():
     p = (td + 1e-6) ** 0.6
     b = rb.sample(6, beta=0.7)
     probs = p[b["idx"]] / p.sum()
-    w = (6 * probs) ** -0.7 / (6 * p.min() / p.sum()) ** -0.7
-    np.testing.assert_allclose(b["weights"], w, rtol=1e-5)
-    assert b["weights"].max() <= 1 + 1e-6
+    w = (6 * probs) ** -0.7
+    np.testing.assert_allclose(b["weights"], w / w.max(), rtol=1e-5)  # normalised by the batch maximum
+    assert b["weights"].max() == pytest.approx(1.0)
     assert rb.max_priority == pytest.approx(p.max())
 
 
@@ -278,3 +278,15 @@ def test_checkpoint_roundtrip_and_determinism(tmp_path):
         a = agent.greedy({"observation": obs}, m.reshape(-1))
         assert (policy({"observation": obs}, m.reshape(-1)) == a).all()
         assert (agent.greedy({"observation": obs}, m.reshape(-1)) == a).all()
+
+
+def test_per_weights_not_crushed_by_one_tiny_priority():
+    """The reason for batch-max normalisation: one near-zero priority must not shrink every other weight."""
+    rb = small_replay(PrioritizedReplay, capacity=200, alpha=0.6, eps=1e-6)
+    play(rb, [0.0] * 100, "terminated")
+    td = np.full(100, 0.5)
+    td[0] = 0.0  # priority (1e-6)^0.6
+    rb.update_priorities(np.arange(100), td)
+    b = rb.sample(32, beta=0.4)
+    assert 0 not in b["idx"] or b["weights"].max() == pytest.approx(1.0)
+    assert b["weights"].mean() > 0.5

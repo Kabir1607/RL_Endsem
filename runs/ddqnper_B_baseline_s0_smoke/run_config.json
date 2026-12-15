@@ -344,33 +344,33 @@
     ],
     "_POOL_SIZE": 3,
     "MAX_USERNAME_LEN": 18,
-    "LAUNCH_TAG": "b055",
+    "LAUNCH_TAG": "84b8",
     "ROLE_ABBREV": {
       "agent": "ag",
       "opp": "op",
       "eval": "ev",
       "evopp": "eo"
     },
-    "_USED_NAMES": "{'dperB0_op_b055', 'ddqnpeB0_eo_b055', 'dperB0_ag_b055', 'ddqnpeB0_ev_b055'}"
+    "_USED_NAMES": "{'dperB0_ag_84b8', 'ddqnpeB0_eo_84b8', 'ddqnpeB0_ev_84b8', 'dperB0_op_84b8'}"
   },
   "extra": {
     "device": "cuda",
     "torch_threads": 1
   },
   "git": {
-    "commit": "99abb60deeca38bec2a1ddcad0d1634002e02cf8",
+    "commit": "a3361239cdcc438d344ad7a8960a102481dd37cf",
     "dirty": true,
     "vgc_bench": "bb493b6fa0c5d62bf9bdb9eebc08b4fe56e30561",
     "showdown": "b6225a1bea96cbd407e65697b5c56934a9379b4f"
   },
   "accounts": {
     "eval": [
-      "ddqnpeB0_ev_b055",
-      "ddqnpeB0_eo_b055"
+      "ddqnpeB0_ev_84b8",
+      "ddqnpeB0_eo_84b8"
     ],
     "train": [
-      "dperB0_ag_b055",
-      "dperB0_op_b055"
+      "dperB0_ag_84b8",
+      "dperB0_op_84b8"
     ]
   },
   "python": "3.13.15",
@@ -383,5 +383,5 @@
     "numpy": "2.5.5",
     "pandas": "3.1.2"
   },
-  "started": "2026-12-15 12:18:41"
+  "started": "2026-12-15 15:21:32"
 }

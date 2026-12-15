@@ -30,7 +30,7 @@ CHECKPOINT_REVISION = "c15e5bc11e85"  # "Add reg_all self-play model checkpoints
 SP_STEP_UNIT = 983_040  # VGC-Bench save interval
 CHECKPOINTS = {
     "bc": "results/saves_bc/seed1/100.zip",
-    **{f"bcsp{k}": f"results/saves_bc_sp/reg_all/seed1/{k * SP_STEP_UNIT}.zip" for k in (1, 5, 20, 50, 100)},
+    **{f"bcsp{k}": f"results/saves_bc_sp/reg_all/seed1/{k * SP_STEP_UNIT}.zip" for k in (1, 5, 20, 50, 70, 100)},
 }
 BASELINES = {"random": RandomPlayer, "maxbp": MaxBasePowerPlayer, "heuristic": SimpleHeuristicsPlayer}
 NAMES = tuple(BASELINES) + tuple(CHECKPOINTS)

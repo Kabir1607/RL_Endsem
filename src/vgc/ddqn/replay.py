@@ -12,7 +12,10 @@ nothing is ever overwritten (asserted), and a transition's rows can never be rec
 
 UniformReplay samples transitions uniformly. PrioritizedReplay samples them proportionally to
 p_i = (|delta_i| + eps)^alpha with stratified segments (Schaul et al. 2016) from a sum-tree, and returns
-importance weights w_i = (N P(i))^-beta / max_j w_j (max from a min-tree over the whole buffer).
+importance weights w_i = (N P(i))^-beta / max_{j in batch} w_j. Normalising by the batch maximum (as in
+Dopamine and rlax) rather than the buffer maximum was decided on 2026-12-15: with the buffer maximum, one
+near-zero-error transition makes every other weight tiny (mean weight 0.007 in a smoke run), which would
+shrink the PER arm's effective learning rate ~100x relative to the uniform arm and confound H2.
 The perish tag is stored for analysis only; it never affects sampling.
 """
 
@@ -230,8 +233,7 @@ class PrioritizedReplay(Replay):
         idx = np.minimum(idx, self.size - 1)  # guard against float rounding at the right edge
         probs = self.tree.leaf(idx) / total
         weights = (self.size * probs) ** (-beta)
-        max_weight = (self.size * self.tree.min / total) ** (-beta)
-        return self.batch(idx, weights / max_weight)
+        return self.batch(idx, weights / weights.max())
 
     def update_priorities(self, idx, td_abs):
         p = (np.asarray(td_abs, dtype=np.float64) + self.eps) ** self.alpha

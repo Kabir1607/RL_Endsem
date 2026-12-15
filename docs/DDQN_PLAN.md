@@ -74,8 +74,9 @@ An observation is 7,092 floats. Storing s and s′ per transition in float32 at 
   Schaul et al.'s stratified segments (one sample per equal-mass segment), vectorised over the batch.
 * Priority p_i = (|δ_i| + 1e-6)^α, α = 0.6, with |δ_i| = mean over the two branches of |Q_d − y|
   (*decision to confirm*; the sum would only rescale). New transitions enter at the current max priority.
-* Importance weights w_i = (N · P(i))^−β / max_j w_j, with the max from the min-tree over the whole
-  buffer (Schaul's normalisation); β linear 0.4 → 1.0 over `TOTAL_STEPS`.
+* Importance weights w_i = (N · P(i))^−β / max_{j ∈ batch} w_j (Dopamine / rlax normalisation; decided
+  2026-12-15 after a smoke run showed the buffer-max version gives mean weight 0.007, i.e. a ~100× smaller
+  effective learning rate than the uniform arm); β linear 0.4 → 1.0 over `TOTAL_STEPS`.
 * Same n = 3, batch, lr, τ, ε schedule, learning start, budget as the uniform arm.
 
 ## 6. Perish tagging (analysis only, H2 mechanism)
@@ -163,8 +164,11 @@ tests/test_ddqn.py, tests/test_ddqn_live.py
 1. **Decided (2026-12-15):** slot 2's argmax is conditioned on slot 1 (`actions.slot2_mask`), in acting
    and in the Double-Q target.
 2. **Decided (2026-12-15):** PER priority from the mean of the two branches' |δ|.
-3. Replay observation dtype, open. float32: 200k × 7,092 × 4 B ≈ 5.7 GB replay + ≈ 1.5–2 GB process
+3. **Decided (2026-12-15): float16.** float32: 200k × 7,092 × 4 B ≈ 5.7 GB replay + ≈ 1.5–2 GB process
    ≈ 7.5 GB per run, one run at a time. float16: ≈ 2.8 GB replay; measured on 177 real observations:
    embedding ids exact, 2.5% of values change, max absolute error 2.4e-4 (mean 1.7e-6).
-4. Acting on the GPU copy of the online network vs a CPU copy refreshed every k steps (decided by the
-   benchmark; does not change the algorithm if refreshed every step).
+4. **Decided (2026-12-15):** acting on the GPU copy (≈ 0.9 ms per observation, same as CPU).
+5. **Decided (2026-12-15):** PER importance weights normalised by the batch maximum (see Section 5).
+6. **Decided (2026-12-15):** fp32 training. Measured on the RTX 3050: one update (batch 128) 24.7 ms fp32,
+   23.5 ms TF32, 21.8 ms `torch.compile`, 17.6 ms bf16 autocast; with the env (≈ 11 ms) and acting
+   (≈ 1 ms) a run does ≈ 25 steps/s, ≈ 2.2 h per 200k steps plus evaluation.

@@ -75,8 +75,9 @@ DDQN_SEEDS = (0, 1, 2)
 # ---------- evaluation (context.md Section 9) ----------
 
 EVAL_FREQ = 10_000
-N_EVAL = 90  # 30 per held-out team
-N_FINAL_EVAL = 297  # 99 per held-out team (spec: 300) so that 3 teams x 3 pool agents get 33 battles each
+# Stratified over 3 held-out teams x 4 evaluation agents (EVAL_OPPONENTS) = 12 cells.
+N_EVAL = 120  # 10 per cell (spec: 90 = 30 per team; raised so every cell gets the same count)
+N_FINAL_EVAL = 300  # 25 per cell (spec: 300)
 WILSON_Z = 1.959964
 DISCOVERY_THRESHOLD = 0.5  # perish_use_rate for discovery_step
 DISCOVERY_CONSECUTIVE = 2
@@ -112,9 +113,13 @@ DDQN_LOG_FREQ = 1_000  # steps between diagnostics.csv rows
 # draws one agent per battle; evaluation is stratified over held-out team x agent. Chosen 2026-12-15:
 # VGC-Bench BC and two BC-initialised self-play checkpoints (~1.0, 1.3 and 1.4x the heuristic's strength).
 OPPONENT = ("bc", "bcsp20", "bcsp100")
-_POOL_SIZE = 1 if isinstance(OPPONENT, str) else len(OPPONENT)
+# Held-out opponent agent (like the held-out teams): never trained against, only in evaluation. Same
+# family, similar strength (bcsp70 vs heuristic 0.707 [0.653, 0.755]; bcsp100 0.707). Chosen 2026-12-15.
+HELDOUT_OPPONENTS = ("bcsp70",)
+EVAL_OPPONENTS = OPPONENT + HELDOUT_OPPONENTS  # evaluation: held-out teams x (training agents + held-out)
+assert not set(OPPONENT) & set(HELDOUT_OPPONENTS)
 for _n in (N_EVAL, N_FINAL_EVAL):
-    assert _n % (3 * _POOL_SIZE) == 0, f"{_n} battles cannot be stratified over 3 teams x {_POOL_SIZE} agents"
+    assert _n % (3 * len(EVAL_OPPONENTS)) == 0, f"{_n} battles cannot be stratified over 3 teams x agents"
 
 # ---------- Showdown accounts ----------
 

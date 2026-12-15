@@ -1,7 +1,8 @@
 """Evaluation protocol (context.md Section 9), shared by every arm.
 
 A policy is any function policy_fn(obs, mask) -> int64 (2,) that is greedy (deterministic). Evaluation
-uses the held-out teams 08-10 only, stratified (n / 3 battles per team, fixed order), on its own env with
+uses the held-out teams 08-10 only, against config.EVAL_OPPONENTS (the training agents plus the held-out
+agent bcsp70, never trained against; win_rate_train_agents / win_rate_heldout_agents split them), stratified (n / 3 battles per team, fixed order), on its own env with
 its own Showdown accounts, so it never touches the training env or the training step count.
 
     env = make_eval_env("A", seed=0, arm="ppo")            # once per run (logging in takes time)
@@ -25,12 +26,12 @@ TEAM_COLUMNS = tuple(f"wr_{tid[1:]}" for tid in config.EVAL_TEAMS["A"])  # wr_08
 assert TEAM_COLUMNS == tuple(f"wr_{tid[1:]}" for tid in config.EVAL_TEAMS["B"])
 EVAL_FIELDS = ["eval_n", "wins", "losses", "ties", "win_rate", "wilson_low", "wilson_high", *TEAM_COLUMNS,
                "perish_use_rate", "perish_win_share", "seq_completion_rate", "mean_len_steps", "mean_len_turns",
-               "fallback_rate", "truncated"]
+               "fallback_rate", "truncated", "win_rate_train_agents", "win_rate_heldout_agents"]
 CELL_FIELDS = ["opp_team", "opponent", "battles", "wins", "losses", "win_rate", "perish_use_rate",
                "perish_win_share", "seq_completion_rate"]
 
 
-def make_eval_env(env_name, seed=0, arm="eval", opponent=config.OPPONENT, reward="baseline"):
+def make_eval_env(env_name, seed=0, arm="eval", opponent=config.EVAL_OPPONENTS, reward="baseline"):
     """The evaluation env of a run: held-out teams, stratified, role "eval" accounts, no Monitor.
     The reward kind does not change evaluation (win/loss only); it is set for completeness."""
     return make_env(env_name, "eval", seed, role="eval", reward=reward, opponent=opponent, arm=arm, monitor=False)
@@ -49,7 +50,7 @@ def run_battles(policy_fn, env, n):
     return records
 
 
-def evaluate(policy_fn, env_name=None, n=config.N_EVAL, stratified=True, env=None, opponent=config.OPPONENT,
+def evaluate(policy_fn, env_name=None, n=config.N_EVAL, stratified=True, env=None, opponent=config.EVAL_OPPONENTS,
              seed=0, arm="eval", return_battles=False):
     """Evaluate policy_fn for n battles on the held-out teams. Returns the summary dict (EVAL_FIELDS),
     plus "battles" (the per-battle records) if return_battles."""
@@ -115,8 +116,14 @@ def summarise(battles, team_ids, stratified=True, opponents=None):
         mean_len_turns=float(np.mean([b["len_turns"] for b in battles])),
         fallback_rate=sum(b["fallback_count"] for b in battles) / steps,
         truncated=int(sum(b["truncated"] for b in battles)),
+        win_rate_train_agents=_win_rate([b for b in battles if b.get("opponent") not in config.HELDOUT_OPPONENTS]),
+        win_rate_heldout_agents=_win_rate([b for b in battles if b.get("opponent") in config.HELDOUT_OPPONENTS]),
         cells=cells,
     )
+
+
+def _win_rate(battles):
+    return sum(b["outcome"] == 1 for b in battles) / len(battles) if battles else float("nan")
 
 
 def final_evaluation(policy_fn, env, n=config.N_FINAL_EVAL):

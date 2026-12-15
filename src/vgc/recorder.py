@@ -91,14 +91,15 @@ class RunRecorder:
     """Owns runs/<run_id>/ and the evaluation env of one run.
 
     arm, env, reward, seed identify the run (run_id = config.run_id(...), plus _<suffix>).
-    opponent: the opponent of the evaluations (and, by invariant 7, of training).
+    opponent: the training opponent pool (recorded); evaluation uses eval_opponent (training agents plus the
+    held-out agent).
     eval_env: None = build one (role "eval" accounts); pass False to record without evaluating (tests).
     overwrite: delete an existing non-empty run directory instead of refusing to start.
     n_eval: battles per in-training evaluation (config.N_EVAL; smaller only for smoke runs).
     """
 
     def __init__(self, arm, env, reward, seed, suffix="", opponent=config.OPPONENT, overwrite=False,
-                 eval_env=None, runs_dir=None, n_eval=config.N_EVAL):
+                 eval_env=None, runs_dir=None, n_eval=config.N_EVAL, eval_opponent=config.EVAL_OPPONENTS):
         self.arm, self.env, self.reward, self.seed = arm, env, reward, seed
         self.run_id = config.run_id(arm, env, reward, seed) + (f"_{suffix}" if suffix else "")
         self.dir = Path(runs_dir or config.RUNS_DIR) / self.run_id
@@ -107,10 +108,11 @@ class RunRecorder:
                 raise FileExistsError(f"{self.dir} already has results; pass overwrite=True to replace them")
             shutil.rmtree(self.dir)
         (self.dir / "ckpt").mkdir(parents=True)
-        self.opponent = pool_label(opponent)
-        self.opponent_spec = opponent
+        self.opponent = pool_label(eval_opponent)  # the "opponent" column of eval.csv: who evaluation plays
+        self.train_opponent = opponent
+        self.eval_opponent = eval_opponent
         self.n_eval = n_eval
-        self.eval_env = make_eval_env(env, seed, arm, opponent, reward) if eval_env is None else eval_env
+        self.eval_env = make_eval_env(env, seed, arm, eval_opponent, reward) if eval_env is None else eval_env
         self.battles = 0
         self.t0 = time.time()
         self._episodes_file = (self.dir / "train_episodes.csv").open("w", newline="")
@@ -136,7 +138,8 @@ class RunRecorder:
         if train_env is not None:
             accounts["train"] = _accounts(train_env)
         cfg = {k: v for k, v in vars(config).items() if k.isupper()}
-        data = dict(**self.keys, opponent=self.opponent, opponent_pool=self.opponent_spec, n_eval=self.n_eval, hyperparameters=hyperparameters, config=cfg,
+        data = dict(**self.keys, opponent=self.opponent, train_opponent_pool=self.train_opponent,
+                    eval_opponent_pool=self.eval_opponent, heldout_opponents=config.HELDOUT_OPPONENTS, n_eval=self.n_eval, hyperparameters=hyperparameters, config=cfg,
                     extra=extra or {}, git=git_state(), accounts=accounts, python=platform.python_version(),
                     versions={p: metadata.version(p) for p in PACKAGES},
                     started=time.strftime("%Y-%m-%d %H:%M:%S"))

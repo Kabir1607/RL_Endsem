@@ -61,7 +61,7 @@ class DDQNSettings:
             return base
         if profile == "smoke":  # a short live run through the whole pipeline; not a result
             return replace(base, profile="smoke", total_steps=2_000, capacity=2_000, learning_starts=200,
-                           eval_freq=1_000, n_eval=9, n_final=9, log_freq=200)
+                           eval_freq=1_000, n_eval=12, n_final=12, log_freq=200)
         if profile == "sanity":  # context.md 8.3: 50k steps, then evaluate against random / maxbp
             return replace(base, profile="sanity", total_steps=50_000, capacity=50_000)
         raise ValueError(f"unknown profile {profile!r}")
