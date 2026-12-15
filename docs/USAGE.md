@@ -59,7 +59,7 @@ print(info["battle_end"])   # opp_team, outcome, len_steps/turns, disc_shaping_s
 | `split` | `"train"`: uniform random team per battle from teams 01–07 (seeded); `"eval"`: held-out 08–10, `n_per_team` each, fixed order; `"all"`: all 10, stratified |
 | `role` | `"train"` or `"eval"` (selects the Showdown accounts, so a train and an eval env can live in one process) |
 | `reward` | `"baseline"` or `"perish"` (potential-based shaping, γ = `config.GAMMA`) |
-| `opponent` | `heuristic`, `random`, `maxbp`, `bc`, `bcsp1`, `bcsp5`, `bcsp20`, `bcsp50`, `bcsp100` (see `vgc/opponents.py`) |
+| `opponent` | default `config.OPPONENT` = the pool `("bc", "bcsp20", "bcsp100")`. Also any single agent (`heuristic`, `random`, `maxbp`, `bc`, `bcsp1`, `bcsp5`, `bcsp20`, `bcsp50`, `bcsp100`; see `vgc/opponents.py`), a tuple of agents (equal weights) or a dict `{agent: weight}` |
 | `arm` | ≤ 6 characters, used in usernames, e.g. `ppo`, `ppopa`, `bc`, `ddqn` |
 
 Action layout per slot (`vgc/actions.py`): 0 pass, 1–6 switch to `battle.team[i-1]` (file order),
@@ -73,6 +73,13 @@ it (`info["fallback"]`, `battle_end["fallback_count"]`). To avoid it, pick slot 
 
 The live battle (for pilots and logging) is `env.get_wrapper_attr("battle")`. One step is one decision
 request for both slots; requests where only the opponent acts are skipped inside the env.
+
+### Opponent pool
+
+Training draws one opponent agent per battle (seeded, independent of the team draw, so a seed's team
+sequence is the same for every pool). The battle summary says which: `info["battle_end"]["opponent"]`.
+Evaluation is stratified over held-out team × agent: `N_EVAL = 90` = 3 teams × 3 agents × 10 battles,
+`N_FINAL_EVAL = 297` (spec: 300; 297 is the nearest multiple of 9). Every arm must use the same pool.
 
 ## 4. Several processes
 
@@ -109,7 +116,9 @@ summary = evaluate(policy_fn, env=eval_env, n=90)      # 30 per team, fixed orde
 
 `summary` has: `eval_n, wins, losses, ties, win_rate, wilson_low, wilson_high, wr_08, wr_09, wr_10,
 perish_use_rate, perish_win_share, seq_completion_rate, mean_len_steps, mean_len_turns, fallback_rate,
-truncated`. A scripted pilot evaluates the same way: `evaluate(PerishPilot().as_policy(eval_env),
+truncated`, plus `cells`: one record per held-out team × opponent agent (`opp_team, opponent, battles,
+wins, losses, win_rate, perish_use_rate, perish_win_share, seq_completion_rate`). `n` must be a multiple
+of 3 × (pool size). A scripted pilot evaluates the same way: `evaluate(PerishPilot().as_policy(eval_env),
 env=eval_env, n=90)`. Style metrics are in `vgc/style_metrics.py` (spec definitions; Aarush's logger
 replaces them under the same names).
 
@@ -128,12 +137,13 @@ model.learn(config.TOTAL_STEPS, callback=[TrainEpisodeLogger(rec), EvalCurveCall
 rec.close()
 ```
 
-`EvalCurveCallback` evaluates at step 0 and every `EVAL_FREQ` steps (writes `eval.csv`, saves
+`EvalCurveCallback` evaluates at step 0 and every `EVAL_FREQ` steps (writes `eval.csv` and the per team ×
+agent rows of `eval_cells.csv`, saves
 `ckpt/step_<n>.zip`, redraws `learning_curve.png`), stops at exactly `TOTAL_STEPS` and runs the final
-evaluation (`final_eval.csv`, 300 battles). `TrainEpisodeLogger` writes `train_episodes.csv`.
+evaluation (`final_eval.csv`, 297 battles). `TrainEpisodeLogger` writes `train_episodes.csv`.
 Non-SB3 arms call the recorder directly: `rec.evaluate(step, policy_fn, save_checkpoint)`,
 `rec.episode_end(step, info["battle_end"])`, `rec.final(step, policy_fn)`, `rec.log_scalars(step, {...})`.
 The recorder refuses to overwrite an existing run (`overwrite=True` to replace) and warns if `src/` or
-the team files have uncommitted changes. Smoke runs: `RunRecorder(..., suffix="smoke", n_eval=6)`.
+the team files have uncommitted changes. Smoke runs: `RunRecorder(..., suffix="smoke", n_eval=9)`.
 
 Timing on the dev laptop: one 90-battle evaluation of the Transformer policy takes about 12 s (CPU).

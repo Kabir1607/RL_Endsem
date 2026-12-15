@@ -70,8 +70,8 @@ def test_policy_deterministic(policy):
     assert all((act(obs, obs["action_mask"]) == act(obs, obs["action_mask"])).all() for _ in range(5))
 
 
-def _battle(outcome, used=0, uses=0, pwin=0, seq=0, team="A08", steps=10, fb=0):
-    return dict(outcome=outcome, perish_song_used=used, perish_song_uses=uses, perish_win=pwin,
+def _battle(outcome, used=0, uses=0, pwin=0, seq=0, team="A08", steps=10, fb=0, opp="bc"):
+    return dict(outcome=outcome, opponent=opp, perish_song_used=used, perish_song_uses=uses, perish_win=pwin,
                 seq_completed=seq, opp_team=team, len_steps=steps, len_turns=steps - 2, fallback_count=fb,
                 truncated=False, perish_faints=pwin, disc_shaping_sum=0.0, ep_return_shaped=0.5)
 
@@ -89,11 +89,13 @@ def test_style_metrics():
 def test_summarise_stratified_and_columns():
     teams = config.EVAL_TEAMS["A"]
     b = [_battle(1, team="A08"), _battle(-1, team="A09"), _battle(1, team="A10", fb=2)]
-    s = summarise(b, teams)
-    assert set(EVAL_FIELDS) <= set(s)
+    s = summarise(b, teams, opponents=("bc",))
+    assert set(EVAL_FIELDS) <= set(s) and len(s["cells"]) == 3
     assert s["wins"] == 2 and s["wr_08"] == 1 and s["wr_09"] == 0 and s["fallback_rate"] == 2 / 30
     with pytest.raises(RuntimeError):
-        summarise(b[:2], teams)  # A10 missing: not stratified
+        summarise(b[:2], teams, opponents=("bc",))  # A10 missing: not stratified
+    with pytest.raises(RuntimeError):
+        summarise(b, teams, opponents=("bc", "bcsp20"))  # no bcsp20 battles: not stratified over agents
 
 
 def test_recorder_files(tmp_path):
@@ -103,8 +105,8 @@ def test_recorder_files(tmp_path):
     for i in range(3):
         rec.episode_end(10 * (i + 1), _battle(1 if i else -1, used=1))
     b = [_battle(1, team=t) for t in config.EVAL_TEAMS["A"]]
-    rec.record_eval(0, summarise(b, config.EVAL_TEAMS["A"]))
-    rec.record_eval(30, summarise(b, config.EVAL_TEAMS["A"]))
+    rec.record_eval(0, summarise(b, config.EVAL_TEAMS["A"], opponents=("bc",)))
+    rec.record_eval(30, summarise(b, config.EVAL_TEAMS["A"], opponents=("bc",)))
     rec.log_scalars(30, {"loss": 0.5})
     rec.close()
     d = rec.dir
@@ -113,6 +115,7 @@ def test_recorder_files(tmp_path):
     ep = pd.read_csv(d / "train_episodes.csv")
     assert list(ep.columns) == EPISODE_FIELDS and list(ep["battle_idx"]) == [1, 2, 3]
     assert (d / "learning_curve.png").exists() and (d / "ckpt").is_dir()
+    assert len(pd.read_csv(d / "eval_cells.csv")) == 6
     assert json.loads((d / "run_config.json").read_text())["run_id"] == "test_A_baseline_s0"
     with pytest.raises(FileExistsError):
         RunRecorder("test", "A", "baseline", 0, eval_env=False, runs_dir=tmp_path)

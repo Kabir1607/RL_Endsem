@@ -1,0 +1,4 @@
+run_id,arm,env,reward,seed,opponent,step,battles_trained,eval_n,wins,losses,ties,win_rate,wilson_low,wilson_high,wr_08,wr_09,wr_10,perish_use_rate,perish_win_share,seq_completion_rate,mean_len_steps,mean_len_turns,fallback_rate,truncated,wall_time_s
+ddqn_A_baseline_s0_smoke,ddqn,A,baseline,0,bc+bcsp20+bcsp100,0,0,9,0,9,0,0.0,-2.7755575615628914e-17,0.299145051727044,0.0,0.0,0.0,0.0,nan,nan,8.777777777777779,7.0,0.0,0,1.6
+ddqn_A_baseline_s0_smoke,ddqn,A,baseline,0,bc+bcsp20+bcsp100,1000,102,9,1,8,0,0.1111111111111111,0.01989088741690992,0.4349997083707909,0.3333333333333333,0.0,0.0,0.6666666666666666,1.0,0.42857142857142855,10.333333333333334,8.666666666666666,0.0,0,36.8
+ddqn_A_baseline_s0_smoke,ddqn,A,baseline,0,bc+bcsp20+bcsp100,2000,204,9,0,9,0,0.0,-2.7755575615628914e-17,0.299145051727044,0.0,0.0,0.0,0.1111111111111111,nan,1.0,14.11111111111111,11.222222222222221,0.0,0,77.7

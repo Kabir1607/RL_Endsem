@@ -89,22 +89,41 @@ def run_battles(env, n, rng):
 @pytest.mark.parametrize("env_name,reward", [("A", "baseline"), ("B", "perish")])
 def test_train_env(showdown, env_name, reward):
     env = make_env(env_name, "train", seed=0, reward=reward, arm=f"t{reward[0]}")
-    ends, counts = run_battles(env, N_BATTLES, np.random.default_rng(0))
+    rng = np.random.default_rng(0)
+    ends, counts = run_battles(env, N_BATTLES, rng)
+    for _ in range(2):  # Gengar can be knocked out or flinched before singing; play on until a song lands
+        if any(e["perish_song_used"] for e in ends):
+            break
+        more_ends, more_counts = run_battles(env, N_BATTLES, rng)
+        ends, counts = ends + more_ends, counts + more_counts
     assert {e["opp_team"] for e in ends} <= set(config.TRAIN_TEAMS[env_name])
     # Perish counters start at 3 and only ever drop by 1 (at each end of turn) while the Pokemon stays in.
     # Requests are not one per turn: a forced switch after a faint comes after that turn's tick.
     for seq in counts:
         for ks in seq.values():
             changes = [k for i, k in enumerate(ks) if i == 0 or k != ks[i - 1]]
-            assert changes == [3, 2, 1][:len(changes)], ks
+            assert changes[0] == 3, ks
+            # each change is a drop of 1, or a reset to 3 (the random moves after turn 1 can sing again)
+            assert all(b == a - 1 or b == 3 for a, b in zip(changes, changes[1:])), ks
     assert any(e["perish_song_used"] for e in ends)
     env.close()
 
 
 def test_eval_env_stratified(showdown):
-    env = make_env("A", "eval", seed=0, role="eval", n_per_team=2, monitor=False, arm="tev")
+    env = make_env("A", "eval", seed=0, role="eval", n_per_team=2, opponent="heuristic", monitor=False, arm="tev")
     ends, _ = run_battles(env, 6, np.random.default_rng(1))
     assert [e["opp_team"] for e in ends] == ["A08", "A08", "A09", "A09", "A10", "A10"]
+    env.close()
+
+
+def test_pool_env_swaps_agents(showdown):
+    """With a pool, each battle's opponent agent is the one the builder scheduled, and it really plays."""
+    pool = ("bc", "heuristic", "maxbp")
+    env = make_env("A", "eval", seed=0, role="eval", n_per_team=3, opponent=pool, monitor=False, arm="tpool")
+    ends, _ = run_battles(env, 9, np.random.default_rng(3))
+    assert [(e["opp_team"], e["opponent"]) for e in ends] == [(t, o) for t in ("A08", "A09", "A10") for o in pool]
+    players = env.get_wrapper_attr("players")
+    assert set(players) == set(pool) and env.get_wrapper_attr("opponent") is players["maxbp"]
     env.close()
 
 

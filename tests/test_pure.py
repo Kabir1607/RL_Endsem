@@ -136,3 +136,50 @@ def test_attack_faint_is_not_perish_faint():
     battle = _log(["|turn|1", "|move|p2a: Hatterene|Psychic|p1b: Gengar", "|faint|p1b: Gengar"])
     log = mechanics.parse_perish_log(battle)
     assert log.our_perish_faints == 0 and log.opp_perish_faints == 0
+
+
+def test_parse_pool():
+    from vgc.teams import parse_pool, pool_label
+    assert parse_pool("bc") == (("bc", 1.0),)
+    assert parse_pool(("bc", "bcsp20")) == (("bc", 0.5), ("bcsp20", 0.5))
+    assert parse_pool({"bc": 3, "bcsp20": 1}) == (("bc", 0.75), ("bcsp20", 0.25))
+    assert pool_label(("bc", "bcsp20", "bcsp100")) == "bc+bcsp20+bcsp100"
+    for bad in ((), ("bc", "bc"), {"bc": 0}):
+        with pytest.raises(ValueError):
+            parse_pool(bad)
+
+
+def test_builders_with_pool():
+    from vgc.teams import RandomOpponentTeambuilder, StratifiedOpponentTeambuilder
+    pool = ("bc", "bcsp20", "bcsp100")
+    st = StratifiedOpponentTeambuilder(config.EVAL_TEAMS["A"], 3, pool=pool)
+    for _ in range(9):
+        st.yield_team()
+    assert list(zip(st.sent, st.sent_opp)) == [(t, o) for t in config.EVAL_TEAMS["A"] for o in pool]
+    with pytest.raises(ValueError):
+        st.restart(2)  # 2 per team cannot cover 3 agents
+    # team sequence of a seed does not depend on the pool; agents are drawn by weight
+    a = RandomOpponentTeambuilder("A", 7, pool="bc")
+    b = RandomOpponentTeambuilder("A", 7, pool={"bc": 0.9, "bcsp20": 0.1})
+    for _ in range(2000):
+        a.yield_team()
+        b.yield_team()
+    assert a.sent == b.sent and set(a.sent) <= set(config.TRAIN_TEAMS["A"])
+    share = b.sent_opp.count("bc") / len(b.sent_opp)
+    assert 0.87 < share < 0.93
+
+
+def test_attack_rule_fallback_never_protects():
+    """Gothitelle with Psychic disabled (Cursed Body): legal Protect, Helping Hand, Trick Room only."""
+    from types import SimpleNamespace
+    from poke_env.battle import Move
+    from vgc import pilots
+    moves = {m: Move(m, gen=9) for m in ("psychic", "protect", "helpinghand", "trickroom")}
+    mon = SimpleNamespace(moves=moves, species="gothitelle")
+    legal = np.zeros(config.ACT_LEN, dtype=bool)
+    legal[[actions.move_action(1, 0), actions.move_action(2, -2), actions.move_action(3, 0)]] = True
+    a = pilots._no_damage_fallback(mon, legal)
+    assert pilots._move_at(mon, a).id == "helpinghand"
+    only_protect = np.zeros(config.ACT_LEN, dtype=bool)
+    only_protect[[actions.move_action(1, 0), 3]] = True  # Protect or a switch
+    assert pilots._no_damage_fallback(mon, only_protect) == 3

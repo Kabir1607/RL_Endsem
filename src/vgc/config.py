@@ -102,6 +102,9 @@ PER_ALPHA = 0.6
 PER_BETA_START = 0.4
 PER_BETA_END = 1.0
 PER_EPS = 1e-6
+DDQN_HUBER_DELTA = 1.0
+DDQN_OBS_DTYPE = "float16"  # replay observations (docs/DDQN_PLAN.md: ids exact, max abs error 2.4e-4)
+DDQN_LOG_FREQ = 1_000  # steps between diagnostics.csv rows
 
 # ---------- opponents ----------
 

@@ -86,16 +86,26 @@ def attack_choice(battle, slot, legal):
             best, best_score = int(a), score
     if best is not None:
         return best
-    return _first_non_switch(legal)
+    return _no_damage_fallback(mon, legal)
 
 
-def _first_non_switch(legal):
-    """Nothing damaging is legal (e.g. taunted, disabled): first legal move, else pass, else first legal."""
-    moves = np.flatnonzero(legal[7:27])
-    if len(moves):
-        return int(moves[0] + 7)
+NEVER_IN_ATTACK_RULE = ("protect", "perishsong")
+
+
+def _no_damage_fallback(mon, legal):
+    """Nothing damaging is legal (e.g. the only attack disabled by Cursed Body, or Taunt): the first legal
+    move other than Protect / Perish Song (the attack rule never uses those), else pass, else a switch,
+    else whatever is legal. Seen in practice: Gardevoir traces Gengar's Cursed Body and disables
+    Gothitelle's Psychic, leaving Protect / Helping Hand / Trick Room."""
+    for a in np.flatnonzero(legal[7:27]) + 7:
+        move = _move_at(mon, a)
+        if move is not None and move.id not in NEVER_IN_ATTACK_RULE:
+            return int(a)
     if legal[0]:
         return 0
+    switches = [a for a in actions.SWITCH_RANGE if legal[a]]
+    if switches:
+        return switches[0]
     return int(np.flatnonzero(legal)[0])
 
 

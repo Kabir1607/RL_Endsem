@@ -22,7 +22,7 @@ def play(pilot_name, opponent="bc"):
                      max_concurrent_battles=4, log_level=40)
     opp = make_opponent(opponent, account_configuration=AccountConfiguration(config.account_name(tag, "opp"), None),
                         server_configuration=config.SERVER_CONFIGURATION,
-                        team=StratifiedOpponentTeambuilder(config.ENV_TEAM_FILES["A"], N_PER_TEAM),
+                        team=StratifiedOpponentTeambuilder(config.ENV_TEAM_FILES["A"], N_PER_TEAM, pool=opponent),
                         accept_open_team_sheet=True, max_concurrent_battles=4, log_level=40)
     opp.teampreview = fixed_teampreview
     asyncio.run(us.battle_against(opp, n_battles=N_PER_TEAM * 10))
