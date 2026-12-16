@@ -12,6 +12,8 @@ and prints the gate decision (perish > attack in A and attack > perish in B, non
     python -m vgc.h1                                   # config.OPPONENT (the pool), 100 per team
     python -m vgc.h1 --opponents heuristic --n-per-team 100
     python -m vgc.h1 --n-per-team 10 --envs A --suffix smoke       # quick check
+    python -m vgc.h1 --n-per-team 5 --save-logs                    # also keep every battle's full log:
+                                    # results/h1_logs/<label>/<env>_<pilot>_<opponent>/ (view: scripts/replay.py)
 """
 
 import argparse
@@ -23,7 +25,7 @@ import numpy as np
 import torch
 from poke_env import AccountConfiguration
 
-from vgc import config, mechanics, teamsheet
+from vgc import battle_logs, config, mechanics, teamsheet
 from vgc.metrics import wilson
 from vgc.opponents import NAMES, make_opponent
 from vgc.pilots import PILOTS, PilotPlayer
@@ -37,7 +39,7 @@ SUMMARY_FIELDS = ["env", "pilot", "opponent", "opp_team", "battles", "wins", "lo
                   "perish_faint_share_of_wins", "seq_completion_rate", "pilot_fallback_rate"]
 
 
-def play(env_name, pilot_name, opponent, n_per_team, seed, concurrency):
+def play(env_name, pilot_name, opponent, n_per_team, seed, concurrency, log_dir=None):
     """Run one (env, pilot) block; return per-battle rows."""
     team_ids = tuple(config.ENV_TEAM_FILES[env_name])
     pilot = PILOTS[pilot_name](epsilon=0.0, seed=seed)
@@ -68,6 +70,9 @@ def play(env_name, pilot_name, opponent, n_per_team, seed, concurrency):
 
     pilot.forget = forget
     asyncio.run(us.battle_against(opp, n_battles=n_per_team * len(team_ids)))
+    if log_dir is not None:
+        for i, battle in enumerate(us.battles.values(), start=1):
+            battle_logs.save(battle, log_dir, i, meta=dict(phase="h1", opponent=opponent))
     rows = []
     for battle in us.battles.values():
         style = mechanics.battle_style(battle)
@@ -167,6 +172,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--suffix", default="", help="appended to output names, e.g. smoke")
+    ap.add_argument("--save-logs", action="store_true", help="save every battle's full log (scripts/replay.py)")
     args = ap.parse_args()
     torch.manual_seed(args.seed)
     torch.set_num_threads(4)
@@ -179,7 +185,9 @@ def main():
             block_all = []
             for opponent in args.opponents:
                 t0 = time.time()
-                block = play(env_name, pilot_name, opponent, args.n_per_team, args.seed, args.concurrency)
+                log_dir = (config.RESULTS_DIR / "h1_logs" / suffix.lstrip("_") / f"{env_name}_{pilot_name}_{opponent}"
+                           if args.save_logs else None)
+                block = play(env_name, pilot_name, opponent, args.n_per_team, args.seed, args.concurrency, log_dir)
                 block_all += block
                 for tid in config.ENV_TEAM_FILES[env_name]:
                     summary.append(summarise([r for r in block if r["opp_team"] == tid], **keys, opponent=opponent,

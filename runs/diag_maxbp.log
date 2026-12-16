@@ -1,0 +1,10 @@
+WARNING: uncommitted changes in ['src', 'perish_study_teams', 'showdown-custom-formats.ts', 'requirements.txt', 'pyproject.toml']; ddqn_A_perish_s0_sanity_maxbp can't be traced to a commit. Commit before the main runs (invariant 12).
+ddqn_A_perish_s0_sanity_maxbp: 50,000 steps on cuda, replay UniformReplay (0.66 GiB observations)
+[eval] step 0: win 0.108 [0.064, 0.177] perish use 0.22
+[eval] step 10,000: win 0.042 [0.018, 0.094] perish use 0.59
+[eval] step 20,000: win 0.050 [0.023, 0.105] perish use 0.20
+[eval] step 30,000: win 0.092 [0.052, 0.157] perish use 0.23
+[eval] step 40,000: win 0.042 [0.018, 0.094] perish use 0.17
+[eval] step 50,000: win 0.083 [0.046, 0.147] perish use 0.10
+[final] step 50,000: win 0.123 [0.091, 0.165] n=300
+exit 0

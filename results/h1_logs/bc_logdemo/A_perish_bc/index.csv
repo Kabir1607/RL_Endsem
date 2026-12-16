@@ -1,0 +1,11 @@
+file,battle_tag,phase,step,opp_team,opponent,outcome,len_steps,len_turns,perish_song_uses,perish_faints,our_perish_faints,seq_completed,perish_win
+000001_battle-gen9vgc2025reginotera-42939.log.gz,battle-gen9vgc2025reginotera-42939,h1,,A01,bc,1,,7,1,2,0,1,1
+000002_battle-gen9vgc2025reginotera-42940.log.gz,battle-gen9vgc2025reginotera-42940,h1,,A02,bc,-1,,16,1,1,0,1,0
+000003_battle-gen9vgc2025reginotera-42941.log.gz,battle-gen9vgc2025reginotera-42941,h1,,A03,bc,-1,,7,1,2,0,1,0
+000004_battle-gen9vgc2025reginotera-42942.log.gz,battle-gen9vgc2025reginotera-42942,h1,,A04,bc,-1,,9,1,1,0,1,0
+000005_battle-gen9vgc2025reginotera-42943.log.gz,battle-gen9vgc2025reginotera-42943,h1,,A05,bc,1,,8,1,2,0,1,1
+000006_battle-gen9vgc2025reginotera-42944.log.gz,battle-gen9vgc2025reginotera-42944,h1,,A06,bc,-1,,10,2,1,0,1,0
+000007_battle-gen9vgc2025reginotera-42945.log.gz,battle-gen9vgc2025reginotera-42945,h1,,A07,bc,-1,,8,1,0,0,0,0
+000008_battle-gen9vgc2025reginotera-42946.log.gz,battle-gen9vgc2025reginotera-42946,h1,,A08,bc,1,,7,1,2,0,1,1
+000009_battle-gen9vgc2025reginotera-42947.log.gz,battle-gen9vgc2025reginotera-42947,h1,,A09,bc,-1,,10,1,2,0,1,0
+000010_battle-gen9vgc2025reginotera-42949.log.gz,battle-gen9vgc2025reginotera-42949,h1,,A10,bc,-1,,6,1,2,0,1,0

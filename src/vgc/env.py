@@ -20,7 +20,7 @@ from gymnasium.spaces import Box, Dict, MultiDiscrete
 from poke_env import AccountConfiguration
 from poke_env.environment import DoublesEnv, SingleAgentWrapper
 
-from vgc import actions, config, encoder, mechanics, teamsheet
+from vgc import actions, battle_logs, config, encoder, mechanics, teamsheet
 from vgc.opponents import make_opponent
 from vgc.reward import ShapedReward
 from vgc.teams import (RandomOpponentTeambuilder, StratifiedOpponentTeambuilder, fixed_teampreview, parse_pool,
@@ -61,6 +61,10 @@ class PerishEnv(Wrapper):
         self.opp_teams = opp_teams
         self.players = players  # opponent agent name -> Player (choose_move only)
         self.opp_name = None
+        self._log_dir = None
+        self._log_every = 1
+        self._log_meta = {}
+        self._ends = 0  # finished battles of this env
         self.max_steps = max_steps
         self._mask = None
         self.team_id = None
@@ -96,6 +100,13 @@ class PerishEnv(Wrapper):
                 raise RuntimeError(f"{self.battle.battle_tag}: gimmick index legal {np.flatnonzero(mask)}")
         self._mask = mask
         return {"observation": np.asarray(raw["observation"], dtype=np.float32), "action_mask": mask}
+
+    def set_battle_log(self, directory, every=1, **meta):
+        """Save the full log of every `every`-th finished battle to `directory` (battle_logs.save); meta (e.g.
+        phase="eval", step=10000) goes into the directory's index.csv. directory=None switches logging off."""
+        self._log_dir = None if directory is None else str(directory)
+        self._log_every = max(1, int(every))
+        self._log_meta = meta
 
     def _use_opponent(self, name):
         """Make `name` decide for the opponent side of the battle that reset() just started (the opponent
@@ -156,6 +167,10 @@ class PerishEnv(Wrapper):
                 max_abs_shaping=self.reward_fn.max_abs_shaping,
                 **mechanics.battle_style(battle),
             )
+            self._ends += 1
+            if self._log_dir is not None and self._ends % self._log_every == 0:
+                battle_logs.save(battle, self._log_dir, self._ends,
+                                 meta={**info["battle_end"], **self._log_meta})
         return obs, reward, terminated, truncated, info
 
 

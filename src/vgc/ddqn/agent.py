@@ -17,11 +17,16 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 import torch
 from torch.nn import functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from vgc import actions, config
 from vgc.ddqn.model import BranchingDuelingQ
 
 ACT_LEN = config.ACT_LEN
+# Plain-math attention kernel: same computation as PyTorch's default "efficient" kernel, which is built for long
+# sequences; for 13 tokens the math kernel is ~6% faster per update on the RTX 3050 (docs/DDQN_PLAN.md).
+ATTENTION = [SDPBackend.MATH]
+FLOAT_KEYS = ("obs", "next_obs", "returns", "discounts", "weights")
 
 
 @dataclass(frozen=True)
@@ -145,8 +150,15 @@ class DDQNAgent:
         self.target = deepcopy(self.online).to(device)
         self.target.requires_grad_(False)
         self.target.eval()
-        self.optimizer = torch.optim.Adam(self.online.parameters(), lr=settings.lr)
+        # fused Adam: one kernel for all parameters (same algorithm as torch.optim.Adam)
+        self.optimizer = torch.optim.Adam(self.online.parameters(), lr=settings.lr, fused=device.type == "cuda")
+        self._online_params = list(self.online.parameters())
+        self._target_params = list(self.target.parameters())
         self.updates = 0
+        self._last = None  # diagnostics of the latest update, as GPU tensors (read in diagnostics())
+        self._pinned = {}  # key -> two pinned host buffers, used alternately (see to_torch)
+        self._flip = 0
+        self._nonfinite = torch.zeros((), dtype=torch.bool, device=device)
 
     def _tensors(self, obs, mask):
         o = torch.as_tensor(np.asarray(obs), device=self.device).float().reshape(1, -1)
@@ -157,7 +169,8 @@ class DDQNAgent:
     def q_values(self, obs, mask):
         """(2, 107) numpy Q of the online network for one observation."""
         self.online.eval()
-        q = self.online(*self._tensors(obs, mask))[0]
+        with sdpa_kernel(ATTENTION):
+            q = self.online(*self._tensors(obs, mask))[0]
         if not torch.isfinite(q).all():
             raise FloatingPointError("non-finite Q-values")
         return q.cpu().numpy()
@@ -173,30 +186,56 @@ class DDQNAgent:
     def policy_fn(self):
         return self.greedy
 
+    @staticmethod
+    def _safe_next_mask(b):
+        """A terminated row has an empty next mask; make it "all legal" so argmaxes are defined (its bootstrap
+        term is multiplied by 0 anyway)."""
+        nmask = b["next_mask"]
+        return nmask | ~nmask.any(-1, keepdim=True)
+
     @torch.no_grad()
-    def targets(self, b):
-        """n-step Double-DQN targets y (B,) for a batch of torch tensors."""
-        y = b["returns"].clone()
-        live = ~b["terminated"]
-        if live.any():
-            nxt, nmask = b["next_obs"][live], b["next_mask"][live]
-            a_star = greedy_joint_torch(self.online(nxt, nmask), nmask)
-            q_t = self.target(nxt, nmask)
-            value = q_t.gather(2, a_star.unsqueeze(-1)).squeeze(-1).mean(1)  # (1/D) sum_d
-            y[live] = y[live] + b["discounts"][live] * value
-        if not torch.isfinite(y).all():
-            raise FloatingPointError("non-finite DDQN targets")
-        return y
+    def targets(self, b, q_on_next=None):
+        """n-step Double-DQN targets y (B,) for a batch of torch tensors, with fixed shapes and no GPU->CPU
+        sync. q_on_next: online Q at the next states if already computed (update() computes it in the same
+        forward pass as Q at the current states)."""
+        safe = self._safe_next_mask(b)
+        if q_on_next is None:
+            q_on_next = self.online(b["next_obs"], safe)
+        a1 = q_on_next[:, 0].masked_fill(~safe[:, 0], -torch.inf).argmax(1)
+        a2 = q_on_next[:, 1].masked_fill(~slot2_mask_torch(safe, a1), -torch.inf).argmax(1)
+        q_t = self.target(b["next_obs"], safe)
+        value = q_t.gather(2, torch.stack([a1, a2], 1).unsqueeze(-1)).squeeze(-1).mean(1)  # (1/D) sum_d
+        return b["returns"] + b["discounts"] * value * (~b["terminated"]).float()
 
     def to_torch(self, batch):
+        """Batch arrays -> device tensors. On CUDA, arrays go through pinned host buffers with non-blocking copies,
+        so launching an update never waits for the GPU (pageable copies would block until the previous update
+        finished). Two buffer sets alternate; acting synchronises every step, so a buffer is never refilled while
+        its copy is still pending."""
+        if self.device.type != "cuda":
+            return {k: (torch.as_tensor(v).float() if k in FLOAT_KEYS else torch.as_tensor(v)) for k, v in batch.items()}
+        self._flip ^= 1
         out = {}
         for k, v in batch.items():
-            t = torch.as_tensor(v, device=self.device)
-            out[k] = t.float() if k in ("obs", "next_obs", "returns", "discounts", "weights") else t
+            v = np.ascontiguousarray(v)
+            bufs = self._pinned.get(k)
+            if bufs is None or bufs[0].shape != v.shape or bufs[0].dtype != torch.from_numpy(v[:0]).dtype:
+                bufs = [torch.empty(v.shape, dtype=torch.from_numpy(v[:0]).dtype).pin_memory() for _ in range(2)]
+                self._pinned[k] = bufs
+            buf = bufs[self._flip]
+            buf.numpy()[...] = v
+            t = buf.to(self.device, non_blocking=True)
+            out[k] = t.float() if k in FLOAT_KEYS else t
         return out
 
-    def update(self, batch):
-        """One gradient step. Returns (diagnostics dict, |td| per transition as numpy for PER)."""
+    def update(self, batch, need_td=False):
+        """One gradient step, launched without any GPU->CPU synchronisation, so the caller can step the env while
+        the GPU computes. Returns |td| per transition as a GPU tensor if need_td (PER: read it with .cpu() later,
+        e.g. after the env step), else None. Diagnostics stay on the GPU until diagnostics() is called."""
+        with sdpa_kernel(ATTENTION):
+            return self._update(batch, need_td)
+
+    def _update(self, batch, need_td):
         s = self.settings
         b = self.to_torch(batch)
         self.online.train()
@@ -206,21 +245,25 @@ class DDQNAgent:
         td = q_taken - y.unsqueeze(1)
         per_slot = F.huber_loss(q_taken, y.unsqueeze(1).expand_as(q_taken), delta=s.huber_delta, reduction="none")
         loss = (b["weights"] * per_slot.mean(1)).mean()
-        if not torch.isfinite(loss):
-            raise FloatingPointError("non-finite DDQN loss")
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        grad_norm = torch.nn.utils.clip_grad_norm_(self.online.parameters(), s.grad_clip, error_if_nonfinite=True)
+        grad_norm = torch.nn.utils.clip_grad_norm_(self._online_params, s.grad_clip)
+        self._nonfinite |= ~(torch.isfinite(loss) & torch.isfinite(grad_norm))
         self.optimizer.step()
         self.soft_update()
         self.updates += 1
         td_abs = td.detach().abs().mean(1)
-        return dict(loss=loss.item(), q_mean=q_taken.detach().mean().item(), target_mean=y.mean().item(),
-                    td_abs_mean=td_abs.mean().item(), grad_norm=grad_norm.item(),
-                    weight_mean=b["weights"].mean().item()), td_abs.cpu().numpy()
+        self._last = dict(loss=loss.detach(), q_mean=q_taken.detach().mean(), target_mean=y.mean(),
+                          td_abs_mean=td_abs.mean(), grad_norm=grad_norm.detach(), weight_mean=b["weights"].mean())
+        return td_abs if need_td else None
+
+    def diagnostics(self):
+        """Latest update's diagnostics as floats; raises if any update so far had a non-finite loss/gradient."""
+        if bool(self._nonfinite):
+            raise FloatingPointError("non-finite DDQN loss or gradient")
+        return {} if self._last is None else {k: float(v) for k, v in self._last.items()}
 
     @torch.no_grad()
     def soft_update(self):
-        tau = self.settings.tau
-        for p_t, p in zip(self.target.parameters(), self.online.parameters()):
-            p_t.mul_(1 - tau).add_(p, alpha=tau)
+        """target <- (1 - tau) target + tau online, for all parameters at once."""
+        torch._foreach_lerp_(self._target_params, self._online_params, self.settings.tau)

@@ -210,10 +210,28 @@ def test_update_learns_a_fixed_batch():
     for t in range(8):
         rb.add(obs[t], m, [7, 7], 1.0, obs[t + 1], m, terminated=t == 7, truncated=False)
     batch = rb.batch(np.arange(8))
-    first, _ = agent.update(batch)
+    agent.update(batch)
+    first = agent.diagnostics()
     for _ in range(60):
-        last, td = agent.update(batch)
-    assert last["loss"] < first["loss"] and td.shape == (8,)
+        td = agent.update(batch, need_td=True)
+    last = agent.diagnostics()
+    assert last["loss"] < first["loss"] and tuple(td.shape) == (8,)
+
+
+def test_nonfinite_update_is_reported():
+    torch.manual_seed(0)
+    rng = np.random.default_rng(7)
+    agent = DDQNAgent(DDQNSettings(), torch.device("cpu"), rng)
+    rb = UniformReplay(40, n_step=3, gamma=G, rng=np.random.default_rng(0))
+    m = legal_mask()
+    obs = random_obs(rng, 5)
+    for t in range(4):
+        rb.add(obs[t], m, [7, 7], 1.0, obs[t + 1], m, terminated=t == 3, truncated=False)
+    batch = rb.batch(np.arange(4))
+    batch["returns"][0] = np.nan
+    agent.update(batch)
+    with pytest.raises(FloatingPointError):
+        agent.diagnostics()
 
 
 # ---------- 5. prioritised replay ----------

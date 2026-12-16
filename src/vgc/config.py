@@ -82,6 +82,11 @@ WILSON_Z = 1.959964
 DISCOVERY_THRESHOLD = 0.5  # perish_use_rate for discovery_step
 DISCOVERY_CONSECUTIVE = 2
 
+# Full battle logs (battle_logs.py; view with scripts/replay.py): every evaluation and final-evaluation battle, and
+# every BATTLE_LOG_TRAIN_EVERY-th training battle, gzipped under runs/<run_id>/battle_logs/.
+BATTLE_LOG_EVAL = True
+BATTLE_LOG_TRAIN_EVERY = 50
+
 # ---------- H1 (context.md Section 7.1) ----------
 
 H1_BATTLES_PER_TEAM = 100  # x 10 teams = 1,000 battles per (env, pilot)
@@ -106,6 +111,10 @@ PER_EPS = 1e-6
 DDQN_HUBER_DELTA = 1.0
 DDQN_OBS_DTYPE = "float16"  # replay observations (docs/DDQN_PLAN.md: ids exact, max abs error 2.4e-4)
 DDQN_LOG_FREQ = 1_000  # steps between diagnostics.csv rows
+# Reward of the DDQN runs. Decided 2026-12-15 after the 50k sanity run: the perish-aware potential (reward.py,
+# l(p) = k/4 for a trapped opponent with perish count k) instead of context.md's baseline-only plan. H2's
+# like-for-like PPO comparison is therefore the "PPO + perish-aware potential" arm.
+DDQN_REWARD = "perish"
 
 # ---------- opponents ----------
 

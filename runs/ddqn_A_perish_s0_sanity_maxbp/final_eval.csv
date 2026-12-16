@@ -1,0 +1,2 @@
+run_id,arm,env,reward,seed,opponent,step,battles_trained,eval_n,wins,losses,ties,win_rate,wilson_low,wilson_high,wr_08,wr_09,wr_10,perish_use_rate,perish_win_share,seq_completion_rate,mean_len_steps,mean_len_turns,fallback_rate,truncated,win_rate_train_agents,win_rate_heldout_agents,wall_time_s
+ddqn_A_perish_s0_sanity_maxbp,ddqn,A,perish,0,maxbp,50000,5150,300,37,263,0,0.12333333333333334,0.09081731407277904,0.1653737243980667,0.15,0.07,0.15,0.14333333333333334,0.1891891891891892,0.5416666666666666,10.27,8.126666666666667,0.0,0,0.12333333333333334,nan,1182.2

@@ -11,7 +11,8 @@ Requirements: context.md Section 8 (and invariants in Section 2). Shared pieces 
 | `ddqn` | uniform, n = 3 | identical |
 | `ddqnper` | proportional PER (α 0.6, β 0.4 → 1.0), n = 3 | identical |
 
-Both: Env A first (seeds 0, 1, 2), then Env B; reward `baseline` only (H6 is PPO-only); opponent pool
+Both: Env A first (seeds 0, 1, 2), then Env B; reward **`perish`** (the perish-aware potential, `config.DDQN_REWARD`;
+changed from context.md's baseline-only plan on 2026-12-15, see "Decisions"); opponent pool
 `config.OPPONENT`; `TOTAL_STEPS` decision steps; evaluation every `EVAL_FREQ` through `RunRecorder`.
 H2 question: does replay make Perish Trap discovery more frequent / earlier than PPO, and does PER help?
 
@@ -49,8 +50,8 @@ loss = mean_d Huber(Q_d^online(s_t, a_{t,d}) − y)            (× importance we
   k = min(n, steps left in the battle). Terminated battles do not bootstrap; the 300-step truncation does
   (from the stored s_T). The `max` is taken only on non-terminal rows (no −inf · 0 = NaN, midsem lesson).
   Forced-switch requests where a slot has only `pass` legal train that branch on `pass`.
-* γ = `config.GAMMA` (0.99), r′ = the env's shaped reward (`baseline`), so γ in the shaping and in the
-  target are the same number.
+* γ = `config.GAMMA` (0.99), r′ = the env's shaped reward (`perish`: a trapped opponent with perish count k
+  counts as k/4 alive in Φ; reward.py), so γ in the shaping and in the target are the same number.
 
 ## 4. Replay storage (memory is the constraint)
 
@@ -89,7 +90,7 @@ the two match in expectation; under PER the gap is the measurable effect of prio
 ## 7. Training loop and logging
 
 ```
-seed_everything(seed); env = make_env(env, "train", seed, arm=...); rec = RunRecorder(arm, env, "baseline", seed)
+seed_everything(seed); env = make_env(env, "train", seed, arm=...); rec = RunRecorder(arm, env, "perish", seed)
 rec.write_run_config(hyperparameters, train_env=env)
 evaluate at step 0
 for step in 1..TOTAL_STEPS:
@@ -110,7 +111,8 @@ rec.final(TOTAL_STEPS, greedy_policy_fn); rec.close()
   exploration and replay sampling. CUDA kernels are not bitwise deterministic; recorded, not claimed.
 * Fail loudly: non-finite Q, target or loss; an empty legal set on a non-terminal row; capacity overflow.
 * CLI: `python -m vgc.ddqn.train --env A --seed 0 [--per] [--profile smoke] [--overwrite] [--device cuda]`.
-  Run ids `ddqn_A_baseline_s0`, `ddqnper_A_baseline_s0`; account prefixes `ddqn`, `dper`.
+  Run ids `ddqn_A_perish_s0`, `ddqnper_A_perish_s0` (`--reward baseline` gives `..._baseline_...`); account
+  prefixes `ddqn`, `dper`.
 
 ## 8. Files
 
@@ -171,4 +173,23 @@ tests/test_ddqn.py, tests/test_ddqn_live.py
 5. **Decided (2026-12-15):** PER importance weights normalised by the batch maximum (see Section 5).
 6. **Decided (2026-12-15):** fp32 training. Measured on the RTX 3050: one update (batch 128) 24.7 ms fp32,
    23.5 ms TF32, 21.8 ms `torch.compile`, 17.6 ms bf16 autocast; with the env (≈ 11 ms) and acting
-   (≈ 1 ms) a run does ≈ 25 steps/s, ≈ 2.2 h per 200k steps plus evaluation.
+   (≈ 1 ms) a run did ≈ 25 steps/s.
+7. **Decided (2026-12-15): reward `perish`** for the DDQN runs (perish-aware potential, k/4 for a trapped
+   opponent with perish count k). Taken after the 50k baseline-reward sanity run (`runs/ddqn_A_baseline_s0_sanity`):
+   training win rate rose 0.2% → 4.3% and 70% of wins came from perish knock-outs, but held-out evaluation and
+   play against `random`/`maxbp` did not improve. H2's like-for-like PPO comparison becomes the
+   "PPO + perish-aware potential" arm. A live test checks Φ_perish − Φ_baseline = ½·Σ(k/4 − 1)/N exactly.
+8. **Speed-ups (2026-12-15), same algorithm:**
+   * the update never synchronises with the CPU: Double-Q targets with fixed shapes (terminal rows get a dummy
+     legal set and a zero bootstrap weight instead of boolean indexing), fused Adam, one `_foreach_lerp_` for
+     the soft target update, diagnostics and the NaN check read from the GPU only every `log_freq` steps;
+   * batches are copied through pinned host buffers with non-blocking copies;
+   * the update is launched before the env step, so the GPU computes it while the CPU steps the battle (the
+     batch is drawn just before the newest transition is added; PER priorities are read after the env step);
+   * attention uses PyTorch's plain-math kernel (same computation; the default "efficient" kernel is built for
+     long sequences, ours have 13 tokens).
+   Measured: ≈ 37–38 steps/s while learning for both arms (was ≈ 25; the sanity run had 16–18), so ≈ 1.5 h per
+   200k-step run plus ≈ 7 min of evaluations. Two runs in parallel share the GPU: ≈ 22–24 steps/s each,
+   ≈ 46 steps/s in total (×1.2), i.e. ≈ 15 h for all 12 main runs two at a time vs ≈ 18 h one at a time.
+   Tried and not kept: `torch.compile` (incl. CUDA graphs, 18.3 ms/update: graph breaks), one merged online
+   forward over [s; s′] (28.5 ms: the update is GPU-bound, not launch-bound), bf16 (precision).

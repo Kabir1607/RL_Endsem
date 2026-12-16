@@ -1,0 +1,11 @@
+env,pilot,opponent,opp_team,battle_tag,outcome,turns,perish_song_used,perish_song_uses,perish_faints,our_perish_faints,seq_completed,perish_win,pilot_fallback,song_landed
+A,perish,bc,A01,battle-gen9vgc2025reginotera-42939,1,7,1,1,2,0,1,1,0,1
+A,perish,bc,A02,battle-gen9vgc2025reginotera-42940,-1,16,1,1,1,0,1,0,0,1
+A,perish,bc,A03,battle-gen9vgc2025reginotera-42941,-1,7,1,1,2,0,1,0,0,1
+A,perish,bc,A04,battle-gen9vgc2025reginotera-42942,-1,9,1,1,1,0,1,0,0,1
+A,perish,bc,A05,battle-gen9vgc2025reginotera-42943,1,8,1,1,2,0,1,1,0,1
+A,perish,bc,A06,battle-gen9vgc2025reginotera-42944,-1,10,1,2,1,0,1,0,0,1
+A,perish,bc,A07,battle-gen9vgc2025reginotera-42945,-1,8,1,1,0,0,0,0,0,1
+A,perish,bc,A08,battle-gen9vgc2025reginotera-42946,1,7,1,1,2,0,1,1,0,1
+A,perish,bc,A09,battle-gen9vgc2025reginotera-42947,-1,10,1,1,2,0,1,0,0,1
+A,perish,bc,A10,battle-gen9vgc2025reginotera-42949,-1,6,1,1,2,0,1,0,0,1

@@ -49,6 +49,16 @@ def test_ppo_smoke_run(showdown, tmp_path):
     assert len(cells) == 4 * 12 and set(cells["phase"]) == {"eval", "final"}  # 3 evaluations + final
     assert len(pd.read_csv(rec.dir / "train_episodes.csv")) >= 1
     assert (rec.dir / "ckpt" / "step_64.zip").exists() and (rec.dir / "learning_curve.png").exists()
+    # full battle logs: every evaluation battle, in one folder per evaluation, with an index
+    from vgc import battle_logs
+    logs = rec.dir / "battle_logs"
+    # (train/ appears from the BATTLE_LOG_TRAIN_EVERY-th training battle on; a 64-step run has fewer battles)
+    assert {"eval_0000000", "eval_0000032", "eval_0000064", "final"} <= {p.name for p in logs.iterdir()}
+    final = sorted((logs / "final").glob("*.log.gz"))
+    assert len(final) == 12 and len(pd.read_csv(logs / "final" / "index.csv")) == 12
+    text = battle_logs.read(final[0])
+    assert text.startswith(">battle-") and "|turn|1" in text and ("|win|" in text or "|tie" in text)
+    assert "battle-log-data" in battle_logs.to_html(text)
     # the saved checkpoint reloads and acts legally
     loaded = PPO.load(rec.dir / "ckpt" / "step_64.zip", device="cpu")
     obs, _ = env.reset()

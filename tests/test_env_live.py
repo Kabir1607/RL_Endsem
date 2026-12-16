@@ -141,3 +141,32 @@ def test_raw_obs_matches_vgcbench(showdown):
     base = vgcbench.embed_battle(env.battle, fake_rating=2000).reshape(12, vgcbench.CHUNK_LEN)
     np.testing.assert_array_equal(encoder.chunks(obs["observation"])[:, :vgcbench.CHUNK_LEN], base)
     env.close()
+
+
+def test_perish_potential_k_over_4(showdown):
+    """The perish-aware potential counts a trapped Pokemon with perish count k as k/4 alive (reward.py), and
+    is otherwise the baseline: Phi_perish - Phi_baseline = 0.5/N * (sum_ours (l-1) - sum_theirs (l-1))."""
+    from vgc import reward, teamsheet
+    env = make_env("A", "train", seed=4, reward="perish", opponent="heuristic", arm="tpot")
+    policy = scripted(env, np.random.default_rng(4))
+    gaps = []
+    for _ in range(N_BATTLES):
+        obs, _ = env.reset()
+        done = False
+        while not done:
+            battle = env.get_wrapper_attr("battle")
+            tid = env.get_wrapper_attr("team_id")
+            diff = reward.potential(battle, tid, "perish") - reward.potential(battle, tid, "baseline")
+            expected = 0.0
+            for mons, opp, sign in ((teamsheet.our_mons(battle), False, 1), (teamsheet.opp_mons(battle, tid), True, -1)):
+                for m in mons:
+                    k = mechanics.perish_count(m)
+                    if m is not None and not m.fainted and k is not None and mechanics.is_trapped(m, battle, opponent=opp):
+                        expected += sign * (k / 4 - 1)
+            assert diff == pytest.approx(0.5 * expected / config.N_TEAM, abs=1e-12)
+            gaps.append(diff)
+            obs, _, terminated, truncated, info = env.step(policy(obs, env.get_wrapper_attr("action_masks")()))
+            done = terminated or truncated
+        assert abs(info["battle_end"]["disc_shaping_sum"]) < 1e-6
+    assert max(gaps) > 0  # the song landed on trapped opponents at least once: perish-aware Phi jumped
+    env.close()

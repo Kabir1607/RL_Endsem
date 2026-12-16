@@ -1,0 +1,4 @@
+run_id,arm,env,reward,seed,opponent,step,battles_trained,eval_n,wins,losses,ties,win_rate,wilson_low,wilson_high,wr_08,wr_09,wr_10,perish_use_rate,perish_win_share,seq_completion_rate,mean_len_steps,mean_len_turns,fallback_rate,truncated,win_rate_train_agents,win_rate_heldout_agents,wall_time_s
+ddqnper_A_perish_s0_smoke,ddqnper,A,perish,0,bc+bcsp20+bcsp100+bcsp70,0,0,12,0,12,0,0.0,0.0,0.2424940095530979,0.0,0.0,0.0,0.0,nan,nan,9.25,7.166666666666667,0.0,0,0.0,0.0,1.9
+ddqnper_A_perish_s0_smoke,ddqnper,A,perish,0,bc+bcsp20+bcsp100+bcsp70,1000,101,12,0,12,0,0.0,0.0,0.2424940095530979,0.0,0.0,0.0,0.3333333333333333,nan,0.0,8.583333333333334,6.75,0.0,0,0.0,0.0,27.7
+ddqnper_A_perish_s0_smoke,ddqnper,A,perish,0,bc+bcsp20+bcsp100+bcsp70,2000,211,12,0,12,0,0.0,0.0,0.2424940095530979,0.0,0.0,0.0,0.3333333333333333,nan,0.0,8.75,6.916666666666667,0.0,0,0.0,0.0,56.3

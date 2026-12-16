@@ -210,7 +210,7 @@ In Env A, DDQN (baseline reward) MUST clearly beat a random legal player and a m
 
 ### 8.4 Runs
 
-Env A first (seeds 0, 1, then 2), then Env B if time. Baseline reward only (H6 is PPO-only). Uniform replay before PER. Output in the common run format (Section 9).
+Env A first (seeds 0, 1, then 2), then Env B if time. ~~Baseline reward only (H6 is PPO-only).~~ **Amended 2026-12-15:** DDQN uses the perish-aware potential (Section 7.2, `reward="perish"`, `config.DDQN_REWARD`), decided after the 50k baseline-reward sanity run; H2's like-for-like PPO comparison is therefore the "PPO + perish-aware potential" arm. Uniform replay before PER. Output in the common run format (Section 9).
 
 ---
 

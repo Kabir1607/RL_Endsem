@@ -130,3 +130,18 @@ A10 favours the attack pilot and held-out B09 the Perish pilot.
 * Random legal actions, one env: ≈ 98 steps/s; three processes in parallel: 80–86 steps/s each.
 * One 90-battle evaluation with the Transformer policy (untrained): ≈ 12 s on CPU (73 steps/s); GPU is
   slower for single observations (48 steps/s).
+
+## DDQN (2026-12-15)
+
+* **Sanity run** (`runs/ddqn_A_baseline_s0_sanity`, uniform, baseline reward, 50k steps, Env A): training win
+  rate 0.2% → 4.3% (138 wins / 4,996 battles), 70% of wins with ≥ 1 perish knock-out (Perish Song in 71% of
+  wins vs 30% of losses), wins mostly vs `bc`/`bcsp20` and team A02; Q calibrated (start Q −0.77 vs realised
+  −0.83). Held-out evaluation flat (0.8–6.7%), and vs `random` 0.86 → 0.55, vs `maxbp` 0.31 → 0.12
+  (`sanity_eval.csv`): context 8.3's check **fails**. Not yet resolved whether this is the pool's difficulty or a
+  defect; next: a run trained and evaluated against `maxbp`.
+* **Reward:** DDQN now uses `reward="perish"` (`config.DDQN_REWARD`); context.md 8.4 amended.
+* **Speed:** see docs/DDQN_PLAN.md decision 8 (≈ 37–38 steps/s single, ≈ 46 steps/s total for two in parallel).
+  A profile of one update (batch 128, RTX 3050): matrix multiplies ≈ 7 ms, attention fwd+bwd ≈ 4 ms,
+  host→device copies ≈ 3 ms (pageable), elementwise ≈ 2 ms; ≈ 21.5 ms total GPU time.
+* **/tmp is RAM-backed (tmpfs, 7.5 GB):** Claude Code's scratch files there (a from-scratch copy of the repo
+  with its own venv) held ≈ 7 GB of RAM; deleting them raised MemAvailable from ≈ 2–4 GB to ≈ 9.6 GB.

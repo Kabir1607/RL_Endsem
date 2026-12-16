@@ -10,6 +10,8 @@
         learning_curve.png   redrawn after every evaluation
         diagnostics.csv      optional algorithm scalars (step, key, value)
         ckpt/                checkpoints (git-ignored)
+        battle_logs/         full battle logs (gzipped Showdown protocol + index.csv per folder): eval_<step>/,
+                             final/, train/ (every BATTLE_LOG_TRAIN_EVERY-th battle); view with scripts/replay.py
 
 PPO-family arms use it through the SB3 callbacks in callbacks.py; DDQN calls it directly:
 
@@ -137,6 +139,8 @@ class RunRecorder:
             accounts["eval"] = _accounts(self.eval_env)
         if train_env is not None:
             accounts["train"] = _accounts(train_env)
+            train_env.get_wrapper_attr("set_battle_log")(self.dir / "battle_logs" / "train",
+                                                         config.BATTLE_LOG_TRAIN_EVERY, phase="train")
         cfg = {k: v for k, v in vars(config).items() if k.isupper()}
         data = dict(**self.keys, opponent=self.opponent, train_opponent_pool=self.train_opponent,
                     eval_opponent_pool=self.eval_opponent, heldout_opponents=config.HELDOUT_OPPONENTS, n_eval=self.n_eval, hyperparameters=hyperparameters, config=cfg,
@@ -160,6 +164,7 @@ class RunRecorder:
 
         save_checkpoint(path_without_suffix) saves the model; the arm picks the file format.
         """
+        self._log_eval(f"eval_{step:07d}", step)
         summary = evaluate(policy_fn, env=self.eval_env, n=self.n_eval)
         row = self.record_eval(step, summary)
         if save_checkpoint is not None:
@@ -183,6 +188,7 @@ class RunRecorder:
 
     def final(self, step, policy_fn, n=config.N_FINAL_EVAL):
         """Final evaluation of the last policy (N_FINAL_EVAL battles); writes final_eval.csv."""
+        self._log_eval("final", step)
         summary = final_evaluation(policy_fn, self.eval_env, n)
         row = dict(**self.keys, opponent=self.opponent, step=step, battles_trained=self.battles,
                    **{k: summary[k] for k in EVAL_FIELDS}, wall_time_s=round(time.time() - self.t0, 1))
@@ -190,6 +196,11 @@ class RunRecorder:
             csv.DictWriter(f, FINAL_ROW_FIELDS).writerow(row)
         self._write_cells("final", step, summary)
         return row
+
+    def _log_eval(self, folder, step):
+        if self.eval_env and config.BATTLE_LOG_EVAL:
+            self.eval_env.get_wrapper_attr("set_battle_log")(self.dir / "battle_logs" / folder, 1,
+                                                             phase=folder.split("_")[0], step=step)
 
     def log_scalars(self, step, values):
         """Optional algorithm diagnostics (losses, epsilon, KL, ...), long format: diagnostics.csv."""

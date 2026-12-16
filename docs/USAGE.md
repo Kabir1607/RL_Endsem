@@ -78,8 +78,11 @@ request for both slots; requests where only the opponent acts are skipped inside
 
 Training draws one opponent agent per battle (seeded, independent of the team draw, so a seed's team
 sequence is the same for every pool). The battle summary says which: `info["battle_end"]["opponent"]`.
-Evaluation is stratified over held-out team × agent: `N_EVAL = 90` = 3 teams × 3 agents × 10 battles,
-`N_FINAL_EVAL = 297` (spec: 300; 297 is the nearest multiple of 9). Every arm must use the same pool.
+Evaluation plays `config.EVAL_OPPONENTS` = the training agents plus a **held-out agent**, `bcsp70`
+(never trained against; same family, same strength as `bcsp100`: 0.707 vs the heuristic). It is stratified
+over held-out team × agent: `N_EVAL = 120` = 3 teams × 4 agents × 10 battles (spec: 90), `N_FINAL_EVAL =
+300` = 25 per cell. `win_rate_train_agents` and `win_rate_heldout_agents` split the result. Every arm must
+use the same pools.
 
 ## 4. Several processes
 
@@ -110,15 +113,15 @@ Pass every other hyperparameter explicitly (SB3 defaults are not ours), and γ f
 
 ```python
 from vgc.evaluate import evaluate, make_eval_env
-eval_env = make_eval_env("A", seed=0, arm="ppo")       # held-out teams 08-10, own accounts; build once
-summary = evaluate(policy_fn, env=eval_env, n=90)      # 30 per team, fixed order, greedy policy
+eval_env = make_eval_env("A", seed=0, arm="ppo")       # held-out teams 08-10 x EVAL_OPPONENTS; build once
+summary = evaluate(policy_fn, env=eval_env, n=120)     # 10 per team x agent cell, fixed order, greedy
 ```
 
 `summary` has: `eval_n, wins, losses, ties, win_rate, wilson_low, wilson_high, wr_08, wr_09, wr_10,
 perish_use_rate, perish_win_share, seq_completion_rate, mean_len_steps, mean_len_turns, fallback_rate,
-truncated`, plus `cells`: one record per held-out team × opponent agent (`opp_team, opponent, battles,
+truncated, win_rate_train_agents, win_rate_heldout_agents`, plus `cells`: one record per held-out team × opponent agent (`opp_team, opponent, battles,
 wins, losses, win_rate, perish_use_rate, perish_win_share, seq_completion_rate`). `n` must be a multiple
-of 3 × (pool size). A scripted pilot evaluates the same way: `evaluate(PerishPilot().as_policy(eval_env),
+of 3 × (number of evaluation agents) = 12. A scripted pilot evaluates the same way: `evaluate(PerishPilot().as_policy(eval_env),
 env=eval_env, n=90)`. Style metrics are in `vgc/style_metrics.py` (spec definitions; Aarush's logger
 replaces them under the same names).
 
@@ -140,10 +143,11 @@ rec.close()
 `EvalCurveCallback` evaluates at step 0 and every `EVAL_FREQ` steps (writes `eval.csv` and the per team ×
 agent rows of `eval_cells.csv`, saves
 `ckpt/step_<n>.zip`, redraws `learning_curve.png`), stops at exactly `TOTAL_STEPS` and runs the final
-evaluation (`final_eval.csv`, 297 battles). `TrainEpisodeLogger` writes `train_episodes.csv`.
+evaluation (`final_eval.csv`, 300 battles). `TrainEpisodeLogger` writes `train_episodes.csv`.
 Non-SB3 arms call the recorder directly: `rec.evaluate(step, policy_fn, save_checkpoint)`,
 `rec.episode_end(step, info["battle_end"])`, `rec.final(step, policy_fn)`, `rec.log_scalars(step, {...})`.
 The recorder refuses to overwrite an existing run (`overwrite=True` to replace) and warns if `src/` or
-the team files have uncommitted changes. Smoke runs: `RunRecorder(..., suffix="smoke", n_eval=9)`.
+the team files have uncommitted changes. Smoke runs: `RunRecorder(..., suffix="smoke", n_eval=12)`.
 
-Timing on the dev laptop: one 90-battle evaluation of the Transformer policy takes about 12 s (CPU).
+Timing on the dev laptop: one 90-battle evaluation of the Transformer policy takes about 12 s (CPU), so a
+120-battle evaluation about 16 s.

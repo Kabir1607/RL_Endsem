@@ -183,3 +183,16 @@ def test_attack_rule_fallback_never_protects():
     only_protect = np.zeros(config.ACT_LEN, dtype=bool)
     only_protect[[actions.move_action(1, 0), 3]] = True  # Protect or a switch
     assert pilots._no_damage_fallback(mon, only_protect) == 3
+
+
+def test_battle_log_html_and_digest():
+    from vgc import battle_logs
+    text = ("\n".join([">battle-x-1", "|player|p1|us|1|", "|player|p2|them|2|", "|turn|1",
+                        "|move|p1b: Gengar|Perish Song|p1b: Gengar", "|-start|p2a: Hatterene|perish3|[silent]",
+                        "|faint|p2a: Hatterene", "|uhtml|otsrequest|<button>", "|win|us"]) + "\n")
+    page = battle_logs.to_html(text + "|raw|</script><script>alert(1)\n")
+    assert "<title>battle-x-1</title>" in page and "|move|p1b: Gengar|Perish Song" in page
+    assert "</script><script>alert" not in page  # the log cannot close the script block
+    d = battle_logs.digest(text)
+    assert "=== Turn 1 ===" in d and "Gengar uses Perish Song" in d and "faints" in d and "us wins" in d
+    assert battle_logs.players(text) == ("us", "them")
